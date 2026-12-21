@@ -1,0 +1,15 @@
+.gradle/
+gradlew
+gradlew.bat
+gradle/
+local.properties
+**/build/
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+*.keystore
+*.jks
+keystore.properties
+.DS_Store
