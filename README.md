@@ -1,8 +1,10 @@
 # Mobetta Accounts
 
-An ad-free app cloner for Android. It uses Android's Work profile the same way Island and Shelter do. Add a second copy of a compatible app, sign in with another account, and switch between the personal and Work copy.
+A free app cloner for Android. Clones run **inside the app's own virtual space**, like Multiple Accounts: Dual Space. **No work profile is needed.**
 
-No ads. No tracking. No analytics. No in-app purchases. No third-party libraries.
+Add a second copy of an app, open it inside Mobetta Accounts, and sign in with another account.
+
+No ads. No tracking. No analytics. No in-app purchases. No account.
 
 ## Download the APK
 
@@ -10,109 +12,93 @@ No ads. No tracking. No analytics. No in-app purchases. No third-party libraries
 
 Open that link on your Android phone. The APK is also attached to the [latest release](https://github.com/Joemobetta/mobetta-accounts/releases/latest) with a SHA-256 checksum.
 
+- Version 2.0.0 replaces the old work profile method.
 - The APK is built by GitHub Actions from this repository.
-- It is a release build signed with the standard Android debug key. It installs directly. It is not signed for Google Play. See [Signing](#signing) below.
-- Android 7.0 or newer can install the app. Android 9.0 or newer is needed to add apps from the list. See [Limits](#limits).
+- It is signed with the standard Android debug key. It installs directly. It is not signed for Google Play.
+- If you have the old version installed, uninstall it first. The debug signing key changes on each CI build, so Android may refuse an update over the old copy.
+- Android 7.0 or newer. The container ships ARM native libraries (arm64-v8a and armeabi-v7a).
 
 ## Install
 
 1. Tap the download link on your phone.
-2. If Android asks, allow your browser or Files app to install unknown apps.
+2. If Samsung Auto Blocker or Android blocks the install, allow installs from your browser or Files app for this one file. See [Samsung phones](#limits-from-google-play-and-samsung).
 3. Open the downloaded `MobettaAccounts.apk`.
 4. If Play Protect shows a warning, tap **More details** and **Install anyway**.
-5. Tap **Open**.
+5. Tap **Open**. Allow notifications when Android asks, so clones can show notifications.
 
-## Set up the Work profile
+## Use
 
-1. Open **Mobetta Accounts**.
-2. Tap **Set up Work profile**.
-3. Follow Android's own setup screens. Android creates a separate Work space and shows a Work folder or Work tab in your app drawer.
-4. Return to Mobetta Accounts. The card says **Work profile is ready**.
+1. Open **Mobetta Accounts**. The **My Clones** tab is empty at first.
+2. Tap **Installed Apps**.
+3. Find an app and tap it (or tap **Clone**). Wait for the message "Cloned ...".
+4. Tap **My Clones**, then tap the clone to open it.
+5. Sign in inside the clone with your second account, as you would on a new phone.
+6. Tap **Rename** on a clone to give it a clear name. Tap **Remove** to delete the clone and its data. The original app is not changed.
+7. Tap **Help** in the header for the short list of what works and what does not.
 
-Android allows only one Work profile on a phone. If your phone already has one from an employer or another app, Mobetta Accounts shows a clear message. Remove the old Work profile in Settings first. The app shows the steps under **How to remove the Work profile**.
+Clones keep their own data and login. Data stays inside Mobetta Accounts. There is one clone per app.
 
-## Samsung phones: if setup fails
+## What can be cloned, and what cannot
 
-Version 1.1.0 fixes a setup bug that made Samsung phones show **Can't set up device** and **Work Setup keeps stopping**. Older versions passed the admin receiver in the wrong format. Install the new APK over the old one and try again.
+The clone runs inside a virtual container. The app is not installed a second time by Android. This is the same basic method that Multiple Accounts: Dual Space, Parallel Space and similar apps use.
 
-If setup still fails on a Samsung phone:
+**Usually works:**
+- Most social, messaging and shopping apps: WhatsApp (new login or existing session), Facebook, Instagram, Messenger, TikTok, Snapchat, Telegram, shopping apps and many games.
+- Apps that do not check the device or the container.
 
-1. Restart the phone, then open Mobetta Accounts and tap **Set up Work profile** again.
-2. Make sure there is no old Work profile: **Settings > Accounts and backup > Manage accounts > Work profile > Remove**. Secure Folder and Dual Messenger can also conflict with Work profile setup on some models.
-3. Carrier, Knox, or company limits may block a Work profile. Contact your carrier or phone admin if the steps above do not help.
+**Often fails or is blocked:**
+- **Banking, payment, wallet and government ID apps.** They use Google Play Integrity, hardware-backed checks or their own tamper checks. Many refuse to run in a virtual container. Mobetta Accounts does not and cannot bypass these checks. Do not put banking apps in a clone.
+- **Google apps and Google sign-in.** Clones do not get full Google Play Services, so Chrome, Gmail, YouTube, Google Drive and "Sign in with Google" may fail or crash.
+- **WhatsApp account linking by QR code.** New logins and existing sessions can work. The companion link handshake can fail because the container has a different Android user ID.
+- **Apps that block virtual spaces, root, emulators or screen capture** (secure-screen apps, some games with anti-cheat, some password managers).
+- **Pre-installed system apps** that were never updated. These are hidden from the list.
+- **Apps that need Google Play Billing** for purchases.
 
-If the Work profile still cannot be set up, use Samsung's own tools for supported apps:
+## Limits from Google Play and Samsung
 
-- [Dual Messenger](https://www.samsung.com/us/support/answer/ANS10001650): **Settings > Advanced features > Dual Messenger**. Works for some chat apps.
-- [Secure Folder](https://www.samsung.com/us/support/answer/ANS10001401): **Settings > Security and privacy > More security settings > Secure Folder**. You can add apps inside it.
-
-On Samsung phones, the app shows **Samsung phone? Setup help** with these steps and links to Samsung's support pages.
-
-## Clone an app
-
-1. In Mobetta Accounts, find the app in the list.
-2. Turn on its switch. The app opens the Work side and asks Android to install the same app there.
-3. If Android shows a confirmation screen, tap **Install**. If Android says app installs are blocked, tap **Open app install settings**, turn on **Allow from this source**, then go back to Mobetta Accounts and try again.
-4. The Work side says **Added to Work**. Tap **Done** to go back.
-5. In the app list, tap **Work** to open the Work copy. Sign in with your second account, just as you would on a new phone.
-6. Tap **Personal** to open your original copy with your original login.
-
-The Work copy has its own data and its own login. Your personal copy is not changed.
-
-To remove an app from the Work profile, turn its switch off and confirm. This removes the Work copy and its Work data. The personal copy stays.
-
-## Remove the Work profile
-
-Removing the Work profile deletes every app and all data in the Work profile, including second accounts. Your personal apps and data are not affected.
-
-1. Open your phone's **Settings**.
-2. Tap **Accounts** (or **Passwords and accounts**) or **Work profile**.
-3. Tap **Work profile**, then **Remove work profile**.
-4. Confirm.
-
-You can also tap **How to remove the Work profile** inside Mobetta Accounts to see these steps and open Settings.
-
-## Limits
-
-- **One extra copy per app.** Android's public Work profile APIs allow one Work profile, so each app can run in two places: personal and Work. That gives two accounts for an app, not unlimited accounts. Mobetta Accounts does not use root, hidden APIs, or security bypasses.
-- **Some apps will not work in a Work profile.** Banking apps, some messengers, payment apps, DRM apps, and apps that block cloning or require a single device account may install but refuse to run or sign in. That is the app's own choice. Mobetta Accounts cannot and will not bypass it.
-- **Some pre-installed system apps cannot be removed** from the Work profile, or may fail to copy.
-- **Android 9 or newer is needed to add apps from the list.** On Android 7 and 8 the app can install and set up a Work profile, but Android does not provide the cross-profile APIs needed to copy an app into Work. You can still use Play Store inside Work to install apps there.
-- **Play Store and other stores can be cloned** like other apps. Updates from a store may change the app in one or both copies.
-- **If an install is blocked**, open Work profile settings on your phone and allow app installs for Mobetta Accounts (Work). Some phone makers block sideloading in a Work profile; Mobetta Accounts cannot override that.
-- **Not a tool for abuse.** It has no features for bypassing bans, faking views, or running apps that block cloning.
+- **Google Play policy:** Google Play restricts `QUERY_ALL_PACKAGES`, the permission that lets an app list other installed apps. Google Play may reject or remove app cloners, or require a special declaration. This app is a direct APK download, not a Play Store app. Repackaging another app's APK or bypassing its terms can also break Play policy and the app's terms of service. Mobetta Accounts has no ban-bypass or anti-cheat features.
+- **Samsung Auto Blocker:** On One UI 6 (Android 14) and newer, Auto Blocker is on by default and blocks APK installs from browsers and file managers, not only app cloners. To install this APK, go to **Settings > Security and privacy > Auto Blocker** and turn it off for the install, then turn it back on.
+- **Samsung Secure Folder, Knox and Dual Messenger:** These use Samsung's own container system. Secure Folder and Knox can limit what other containers can do. Some apps may detect a virtual space or refuse to run. If a clone crashes, remove it and try another app. Samsung's built-in tools are a good fallback for apps that need Knox:
+  - [Dual Messenger](https://www.samsung.com/us/support/answer/ANS10001650): **Settings > Advanced features > Dual Messenger**. Works for supported chat apps.
+  - [Secure Folder](https://www.samsung.com/us/support/answer/ANS10001401): **Settings > Security and privacy > More security settings > Secure Folder**. You can add many apps inside it.
+- **Not a security boundary.** Clones are separated by app data, not by a separate lock or encryption key. Anyone who can unlock your phone may open Mobetta Accounts. Do not treat a clone as safer than the real app.
 
 ## Privacy and permissions
 
-- No ads, tracking, analytics, telemetry, or purchases. No third-party libraries.
-- No internet servers are contacted. The app has the `INTERNET` permission only to copy an app's APK files over a private loopback connection inside your phone, from the personal copy to the Work copy. The connection is authenticated with the app's signing key. Nothing leaves the phone.
-- The app lists installed apps that have a launch icon so it can show the list. It does not read other apps' data or accounts.
-- `REQUEST_DELETE_PACKAGES` lets the Work copy ask Android to remove an app from the Work profile. Android shows its own confirmation screen.
-- `BIND_DEVICE_ADMIN` is required so Android can make Mobetta Accounts the profile owner of the Work profile it creates. The app sets only the Work profile name and enables the profile. It does not set passwords, wipe devices, or restrict apps.
-- App data is not backed up. No account credentials are stored.
+- No ads, tracking, analytics, telemetry, log upload or purchases.
+- No Mobetta Accounts server is contacted. The app makes no network connections of its own. Cloned apps use the phone's network as normal, under the `INTERNET` permission.
+- The container engine from BlackBox Reborn had a crash-log uploader. This project removes it and disables log sending. The build applies that patch with `scripts/prepare_engine.py`.
+- The APK declares the Android permissions that cloned apps may ask for (camera, microphone, location, storage, contacts, notifications and so on). The host UI does not use them. Android grants dangerous permissions only if you grant them; cloned apps that need them may not work without a grant.
+- `QUERY_ALL_PACKAGES` is used only to show the list of installed apps you can clone.
+- App data is not backed up. No account credentials are stored by Mobetta Accounts.
 
 ## Build from source
 
-Requirements: Java 17, Gradle 8.9, Android SDK platform 34, build-tools 34.0.0.
+Requirements: Java 17, Gradle 8.14.5, Android SDK platform 36, build-tools 36.1.0, NDK 27.0.12077973, and `git`.
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
-gradle lintRelease assembleRelease
+bash scripts/fetch_engine.sh      # fetch pinned BlackBox Reborn engine + apply patches
+gradle --no-daemon assembleRelease
 # APK: app/build/outputs/apk/release/app-release.apk
 ```
 
-The APK is built automatically by [GitHub Actions](.github/workflows/build.yml) on each push to `main`. A push to `main` uploads the APK to the release that matches `versionName` in `app/build.gradle` (currently `v1.1.0`). A tag such as `v1.1.1` creates that release. You can also run the workflow by hand from the Actions tab.
+`Bcore/`, `black-reflection/` and `compiler/` are fetched from [BlackBox Reborn](https://github.com/fdavids77/BlackBoxReborn) at commit `7b86a9d62a974650e0659825758931cd91140827` and patched. They are not stored in this repository. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The APK is built automatically by [GitHub Actions](.github/workflows/build.yml) on each push to `main`. A push to `main` uploads the APK to the release that matches `versionName` in `app/build.gradle` (currently `v2.0.0`). You can also run the workflow by hand from the Actions tab.
 
 ## Signing
 
-The release APK is signed with the standard Android debug key so it can be installed without any setup. This is fine for direct downloads, testing, and personal use. It is not suitable for Google Play.
+The release APK is signed with the standard Android debug key so it can be installed without setup. This is fine for direct downloads, testing and personal use. It is not suitable for Google Play. The CI debug key is different on each runner, so each new release may need the old copy uninstalled first.
 
-Before publishing to Google Play, or if you want app updates to install over an older copy without uninstalling it first, create a private release keystore and sign the APK with it. Keep the keystore and passwords out of the repository. Add them as GitHub Actions secrets and update `app/build.gradle` to use them.
+For stable updates that install over older versions, create a private release keystore, keep it out of the repository, add it as GitHub Actions secrets, and update `app/build.gradle` to use it.
 
 ## Package
 
 - App name: **Mobetta Accounts**
-- Version: 1.1.0
+- Version: 2.0.0 (versionCode 3)
 - Package: `com.joemobetta.accounts`
-- Target SDK: 34 (Android 14)
+- Compile SDK: 36 (Android 16)
+- Target SDK: 28 (needed by the container engine for the Android hidden-API soft policy)
 - Minimum SDK: 24 (Android 7.0)
+- Native ABIs: arm64-v8a, armeabi-v7a
