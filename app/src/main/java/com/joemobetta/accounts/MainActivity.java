@@ -16,11 +16,11 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PersistableBundle;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.Settings;
@@ -30,10 +30,12 @@ import android.widget.Button;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -69,6 +71,7 @@ public final class MainActivity extends Activity {
     private TextView listStatus;
     private Button setupButton;
     private Button removeButton;
+    private Button samsungHelpButton;
     private ProgressBar setupProgress;
 
     private UserHandle workUser;
@@ -161,6 +164,7 @@ public final class MainActivity extends Activity {
         listStatus = header.findViewById(R.id.listStatus);
         setupButton = header.findViewById(R.id.setupButton);
         removeButton = header.findViewById(R.id.removeButton);
+        samsungHelpButton = header.findViewById(R.id.samsungHelpButton);
         setupProgress = header.findViewById(R.id.setupProgress);
         listView.addHeaderView(header, null, false);
 
@@ -185,6 +189,8 @@ public final class MainActivity extends Activity {
 
         setupButton.setOnClickListener(v -> startProvisioning());
         removeButton.setOnClickListener(v -> showRemoveDialog());
+        samsungHelpButton.setOnClickListener(v -> showSamsungHelpDialog());
+        samsungHelpButton.setVisibility(isSamsung() ? View.VISIBLE : View.GONE);
 
         refreshState();
     }
@@ -274,20 +280,30 @@ public final class MainActivity extends Activity {
         if (requestCode != REQUEST_PROVISION) {
             return;
         }
+        provisionPollCount = 0;
+        // Check first. Some phones create the profile but still return a
+        // cancelled result, so a ready profile counts as success.
+        refreshState();
+        if (workReady) {
+            showBanner("Work profile is ready. Turn on an app below to add it to Work.", BANNER_SUCCESS);
+            loadApps();
+            return;
+        }
         if (resultCode == RESULT_OK) {
-            provisionPollCount = 0;
-            refreshState();
-            if (workReady) {
-                showBanner("Work profile is ready. Turn on an app below to add it to Work.", BANNER_SUCCESS);
-                loadApps();
-            } else {
-                scheduleProvisionPoll();
-            }
+            scheduleProvisionPoll();
+            return;
+        }
+        prefs.edit().putBoolean(WorkProfileManager.KEY_PENDING_PROVISION, false).apply();
+        refreshState();
+        if (isSamsung()) {
+            showBanner("Work profile setup did not finish. Tap Samsung phone? Setup help below, then try again.", BANNER_ERROR);
         } else {
-            prefs.edit().putBoolean(WorkProfileManager.KEY_PENDING_PROVISION, false).apply();
-            refreshState();
             showBanner("Work profile setup was cancelled. No changes were made.", BANNER_ERROR);
         }
+    }
+
+    private boolean isSamsung() {
+        return "samsung".equalsIgnoreCase(Build.MANUFACTURER);
     }
 
     private boolean isWorkSide() {
@@ -402,12 +418,14 @@ public final class MainActivity extends Activity {
         provisionPollCount = 0;
 
         Intent intent = new Intent(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
-        intent.putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME,
-                WorkProfileManager.admin(this).flattenToString());
+        intent.addCategory(Intent.CATEGORY_DEFAULT);
+        // Android reads this extra as a ComponentName object. A flattened
+        // string is read as null, which makes setup fail and can crash the
+        // Samsung Work Setup app.
+        ComponentName admin = WorkProfileManager.admin(this);
+        intent.putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME, admin);
+        intent.putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_PACKAGE_NAME, getPackageName());
         intent.putExtra(DevicePolicyManager.EXTRA_PROVISIONING_SKIP_ENCRYPTION, true);
-        PersistableBundle adminExtras = new PersistableBundle();
-        adminExtras.putBoolean("mobetta_accounts", true);
-        intent.putExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE, adminExtras);
 
         if (intent.resolveActivity(getPackageManager()) == null) {
             prefs.edit().putBoolean(WorkProfileManager.KEY_PENDING_PROVISION, false).apply();
@@ -649,6 +667,31 @@ public final class MainActivity extends Activity {
             }
         }
         showBanner("Could not open " + app.label + " in Work. Open your app drawer and tap the Work copy.", BANNER_ERROR);
+    }
+
+    private void showSamsungHelpDialog() {
+        String message = "If setup stops on a Samsung phone, try these steps:\n\n"
+                + "1. Restart the phone. Then open Mobetta Accounts and tap Set up Work profile again.\n\n"
+                + "2. Make sure the phone has no Work profile from an employer or another app. Go to Settings > Accounts and backup > Manage accounts > Work profile > Remove.\n\n"
+                + "3. Secure Folder and Dual Messenger can conflict with Work profile setup on some models. If setup still fails, use one of them for apps they support:\n"
+                + "  - Dual Messenger: Settings > Advanced features > Dual Messenger. Works for some chat apps.\n"
+                + "  - Secure Folder: Settings > Security and privacy > More security settings > Secure Folder. You can add apps inside it.\n\n"
+                + "4. Carrier, Knox, or company limits may block a Work profile. Contact your carrier or phone admin if these steps do not help.";
+        new AlertDialog.Builder(this)
+                .setTitle("Samsung setup help")
+                .setMessage(message)
+                .setPositiveButton("Dual Messenger help", (dialog, which) -> openBrowser("https://www.samsung.com/us/support/answer/ANS10001650"))
+                .setNeutralButton("Secure Folder help", (dialog, which) -> openBrowser("https://www.samsung.com/us/support/answer/ANS10001401"))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void openBrowser(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (RuntimeException e) {
+            showBanner("Could not open the browser. Search Samsung support for Dual Messenger or Secure Folder.", BANNER_ERROR);
+        }
     }
 
     private void showRemoveDialog() {
