@@ -47,7 +47,7 @@ android {
 }
 
 dependencies {
-    // In-app virtual container engine (BlackBox Reborn, Apache-2.0).
+    // In-app virtual container engine (BlackBox Reborn; see THIRD_PARTY_NOTICES.md).
     // No ads, no analytics, no tracking libraries.
     implementation project(':Bcore')
 }
