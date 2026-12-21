@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Legacy icon for Android 7.0 and 7.1. Android 8.0+ uses the adaptive icon. -->
+    <path android:pathData="M24,4 H84 A20,20 0 0,1 104,24 V84 A20,20 0 0,1 84,104 H24 A20,20 0 0,1 4,84 V24 A20,20 0 0,1 24,4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="104"
+                android:endY="104"
+                android:startX="4"
+                android:startY="4"
+                android:type="linear">
+                <item android:color="#1E3A8A" android:offset="0" />
+                <item android:color="#2563EB" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Back account -->
+    <path
+        android:fillColor="#BFDBFE"
+        android:pathData="M62,34 a8.5,8.5 0 1,0 0.1,0 z" />
+    <path
+        android:fillColor="#BFDBFE"
+        android:pathData="M47,71 C47,62 53.5,57 62,57 C70.5,57 77,62 77,71 L77,73 L47,73 Z" />
+
+    <!-- Front account -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45,42 a10.5,10.5 0 1,0 0.1,0 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M27,83 C27,72 35,66 45,66 C55,66 63,72 63,83 L63,85 L27,85 Z" />
+
+</vector>

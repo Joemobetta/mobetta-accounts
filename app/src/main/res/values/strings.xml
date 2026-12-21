@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mobetta Accounts</string>
+    <string name="tagline">Second accounts for your apps. No ads. No tracking.</string>
+    <string name="your_apps">Your apps</string>
+    <string name="open_personal">Personal</string>
+    <string name="open_work">Work</string>
+    <string name="work_switch_description">Add this app to the Work profile</string>
+    <string name="remove_work_profile">How to remove the Work profile</string>
+    <string name="work_side_label">WORK SIDE</string>
+    <string name="work_kicker">MOBETTA ACCOUNTS \u00B7 WORK</string>
+    <string name="done">Done</string>
+    <string name="open_install_settings">Open app install settings</string>
+</resources>
