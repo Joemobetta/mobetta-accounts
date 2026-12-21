@@ -21,7 +21,7 @@ Open that link on your Android phone. The APK is also attached to the [latest re
 ## Install
 
 1. Tap the download link on your phone.
-2. If Samsung Auto Blocker or Android blocks the install, allow installs from your browser or Files app for this one file. See [Samsung phones](#limits-from-google-play-and-samsung).
+2. If Samsung Auto Blocker or Android blocks the install, allow installs from your browser or Files app for this one file. See [Samsung phones](#samsung-phones).
 3. Open the downloaded `MobettaAccounts.apk`.
 4. If Play Protect shows a warning, tap **More details** and **Install anyway**.
 5. Tap **Open**. Allow notifications when Android asks, so clones can show notifications.
@@ -87,6 +87,12 @@ gradle --no-daemon assembleRelease
 
 The APK is built automatically by [GitHub Actions](.github/workflows/build.yml) on each push to `main`. A push to `main` uploads the APK to the release that matches `versionName` in `app/build.gradle` (currently `v2.0.0`). You can also run the workflow by hand from the Actions tab.
 
+## License
+
+Mobetta Accounts is free software under the **GNU GPL v3.0** (`LICENSE`). Source is in this repository at each release tag.
+
+The container engine (BlackBox Reborn) has conflicting license statements. Its repository `LICENSE` file is Apache-2.0, but its README says GPL-3.0 "same as upstream BlackBox". The original BlackBox project uses Apache-2.0. The engine's author has not answered yet. Until that is clear, this project uses the stricter reading: GPL-3.0 for the whole app, with Apache-2.0 notices and the list of engine changes kept. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the facts, the verification date, and the steps the owner must take.
+
 ## Signing
 
 The release APK is signed with the standard Android debug key so it can be installed without setup. This is fine for direct downloads, testing and personal use. It is not suitable for Google Play. The CI debug key is different on each runner, so each new release may need the old copy uninstalled first.
@@ -102,3 +108,4 @@ For stable updates that install over older versions, create a private release ke
 - Target SDK: 28 (needed by the container engine for the Android hidden-API soft policy)
 - Minimum SDK: 24 (Android 7.0)
 - Native ABIs: arm64-v8a, armeabi-v7a
+- License: GNU GPL v3.0 (`LICENSE`)
