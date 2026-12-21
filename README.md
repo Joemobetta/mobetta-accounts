@@ -31,6 +31,23 @@ Open that link on your Android phone. The APK is also attached to the [latest re
 
 Android allows only one Work profile on a phone. If your phone already has one from an employer or another app, Mobetta Accounts shows a clear message. Remove the old Work profile in Settings first. The app shows the steps under **How to remove the Work profile**.
 
+## Samsung phones: if setup fails
+
+Version 1.1.0 fixes a setup bug that made Samsung phones show **Can't set up device** and **Work Setup keeps stopping**. Older versions passed the admin receiver in the wrong format. Install the new APK over the old one and try again.
+
+If setup still fails on a Samsung phone:
+
+1. Restart the phone, then open Mobetta Accounts and tap **Set up Work profile** again.
+2. Make sure there is no old Work profile: **Settings > Accounts and backup > Manage accounts > Work profile > Remove**. Secure Folder and Dual Messenger can also conflict with Work profile setup on some models.
+3. Carrier, Knox, or company limits may block a Work profile. Contact your carrier or phone admin if the steps above do not help.
+
+If the Work profile still cannot be set up, use Samsung's own tools for supported apps:
+
+- [Dual Messenger](https://www.samsung.com/us/support/answer/ANS10001650): **Settings > Advanced features > Dual Messenger**. Works for some chat apps.
+- [Secure Folder](https://www.samsung.com/us/support/answer/ANS10001401): **Settings > Security and privacy > More security settings > Secure Folder**. You can add apps inside it.
+
+On Samsung phones, the app shows **Samsung phone? Setup help** with these steps and links to Samsung's support pages.
+
 ## Clone an app
 
 1. In Mobetta Accounts, find the app in the list.
@@ -84,7 +101,7 @@ gradle lintRelease assembleRelease
 # APK: app/build/outputs/apk/release/app-release.apk
 ```
 
-The APK is built automatically by [GitHub Actions](.github/workflows/build.yml) on each push to `main`. A push to `main` uploads the APK to the `v1.0.0` release. A tag such as `v1.0.1` creates that release. You can also run the workflow by hand from the Actions tab.
+The APK is built automatically by [GitHub Actions](.github/workflows/build.yml) on each push to `main`. A push to `main` uploads the APK to the release that matches `versionName` in `app/build.gradle` (currently `v1.1.0`). A tag such as `v1.1.1` creates that release. You can also run the workflow by hand from the Actions tab.
 
 ## Signing
 
@@ -95,6 +112,7 @@ Before publishing to Google Play, or if you want app updates to install over an 
 ## Package
 
 - App name: **Mobetta Accounts**
+- Version: 1.1.0
 - Package: `com.joemobetta.accounts`
 - Target SDK: 34 (Android 14)
 - Minimum SDK: 24 (Android 7.0)

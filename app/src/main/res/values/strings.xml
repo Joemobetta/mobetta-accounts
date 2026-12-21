@@ -7,6 +7,8 @@
     <string name="open_work">Work</string>
     <string name="work_switch_description">Add this app to the Work profile</string>
     <string name="remove_work_profile">How to remove the Work profile</string>
+    <string name="samsung_help_link">Samsung phone? Setup help</string>
+    <string name="device_admin_description">Lets Mobetta Accounts create and manage its Work profile.</string>
     <string name="work_side_label">WORK SIDE</string>
     <string name="work_kicker">MOBETTA ACCOUNTS \u00B7 WORK</string>
     <string name="done">Done</string>

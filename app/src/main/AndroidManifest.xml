@@ -6,6 +6,9 @@
          the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <uses-feature android:name="android.software.device_admin" android:required="false" />
+    <uses-feature android:name="android.software.managed_users" android:required="false" />
+
     <!-- Lets the Work copy ask Android to remove an app from the Work profile.
          Android shows its own confirmation screen. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
@@ -47,15 +50,17 @@
              receiver during Work profile setup. -->
         <receiver
             android:name=".MobettaAdminReceiver"
+            android:description="@string/device_admin_description"
             android:exported="true"
+            android:label="@string/app_name"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
                 android:name="android.app.device_admin"
                 android:resource="@xml/device_admin_receiver" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.DEVICE_ADMIN_DISABLED" />
                 <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
-                <action android:name="android.app.action.ACTION_PROFILE_OWNER_CHANGED" />
             </intent-filter>
         </receiver>
 
