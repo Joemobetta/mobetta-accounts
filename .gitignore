@@ -1,7 +1,4 @@
 .gradle/
-gradlew
-gradlew.bat
-gradle/
 local.properties
 **/build/
 .idea/
@@ -13,3 +10,11 @@ captures/
 *.jks
 keystore.properties
 .DS_Store
+
+# Fetched by scripts/fetch_engine.sh before a build
+/Bcore/
+/black-reflection/
+/compiler/
+/gradlew
+/gradlew.bat
+/gradle/wrapper/

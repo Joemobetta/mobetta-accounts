@@ -1,3 +1,12 @@
 plugins {
-    id "com.android.application" version "8.7.3" apply false
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+}
+
+ext {
+    compileSdkVersion = 36
+    // BlackBox (the in-app container) needs the Android 10+ hidden-API soft policy.
+    // Android applies that policy to apps with targetSdk 28 or lower.
+    targetSdkVersion = 28
+    minSdk = 24
 }
