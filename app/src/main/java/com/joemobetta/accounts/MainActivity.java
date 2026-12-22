@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private static final int MODE_INSTALLED = 1;
     private static final String PREFS = "clones";
     private static final String KEY_LAST_LAUNCH_ERROR = "last_launch_error";
+    private static final String KEY_CONSENT = "consent_ok";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -138,6 +139,17 @@ public class MainActivity extends Activity {
 
         emptyView.setText(R.string.loading);
         loadData();
+
+        // First-run notice: where data stays and what the app does not do.
+        if (!prefs.getBoolean(KEY_CONSENT, false)) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.consent_title)
+                    .setMessage(R.string.consent_text)
+                    .setCancelable(false)
+                    .setPositiveButton(R.string.consent_accept, (dialog, which) ->
+                            prefs.edit().putBoolean(KEY_CONSENT, true).apply())
+                    .show();
+        }
     }
 
     @Override
