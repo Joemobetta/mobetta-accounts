@@ -52,6 +52,11 @@ import top.niunaijun.blackbox.utils.AbiUtils;
 /**
  * Host UI for the in-app virtual container. Each clone is a separate engine user
  * with its own data folder. Several clones of the same app are allowed.
+ *
+ * A copy is saved as PENDING first, then checked against the engine. It becomes
+ * READY only when the engine has it installed for its user, its APK file exists
+ * and its start activity is registered. A copy that is not ready stays in the
+ * list with the step where it stopped and a Retry button.
  */
 public class MainActivity extends Activity {
 
@@ -68,6 +73,8 @@ public class MainActivity extends Activity {
 
     private final List<AppRow> installedRows = new ArrayList<>();
     private final List<CloneRow> cloneRows = new ArrayList<>();
+    /** Keys "package|userId" with a copy job running now. Main thread only. */
+    private final Set<String> busyKeys = new HashSet<>();
 
     private ListView listView;
     private TextView emptyView;
@@ -97,6 +104,24 @@ public class MainActivity extends Activity {
         String packageName;
         int userId;
         Drawable icon;
+        int state;
+        int step;
+    }
+
+    /** Progress of one copy job. The step is read on the main thread on failure. */
+    private static class CloneJob {
+        final String packageName;
+        final int userId;
+        final String label;
+        final boolean retry;
+        volatile int step = CloneStore.STEP_QUEUED;
+
+        CloneJob(String packageName, int userId, String label, boolean retry) {
+            this.packageName = packageName;
+            this.userId = userId;
+            this.label = label;
+            this.retry = retry;
+        }
     }
 
     /** Result of the background engine scan. */
@@ -105,6 +130,8 @@ public class MainActivity extends Activity {
         int[] userIds = new int[0];
         /** Key "package|userId" for every engine install found. */
         Set<String> installed = new HashSet<>();
+        /** Key "package|userId" -> true when the engine can open that copy. */
+        Map<String, Boolean> readyMap = new HashMap<>();
         Map<String, String> labels = new HashMap<>();
         Map<String, ApplicationInfo> appInfos = new HashMap<>();
     }
@@ -253,7 +280,6 @@ public class MainActivity extends Activity {
             }
             Collections.sort(newInstalled, (a, b) -> a.label.compareToIgnoreCase(b.label));
 
-            // Read legacy single-clone labels and existing clone rows on the main thread.
             final EngineScan result = scan;
             mainHandler.post(() -> {
                 if (isFinishing()) return;
@@ -295,6 +321,7 @@ public class MainActivity extends Activity {
                     String label = labelFor(pm, ai, ai.packageName);
                     scan.labels.put(k, label);
                     scan.appInfos.put(k, ai);
+                    scan.readyMap.put(k, isEngineCloneReady(ai, userId));
                 }
             } catch (Throwable ignored) {
             }
@@ -305,6 +332,25 @@ public class MainActivity extends Activity {
         return scan;
     }
 
+    /** True only when the engine has a registered start screen and a real APK file for this user. */
+    private boolean isEngineCloneReady(ApplicationInfo ai, int userId) {
+        try {
+            if (ai == null || ai.packageName == null) return false;
+            String dir = ai.sourceDir;
+            if (dir == null || dir.isEmpty()) return false;
+            File apk = new File(dir);
+            if (!apk.isFile() || apk.length() == 0) return false;
+            Intent launch = BlackBoxCore.getBPackageManager()
+                    .getLaunchIntentForPackage(ai.packageName, userId);
+            if (launch == null || launch.getComponent() == null) return false;
+            ActivityInfo info = BlackBoxCore.getBPackageManager()
+                    .getActivityInfo(launch.getComponent(), 0, userId);
+            return info != null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** Runs on the main thread: sync the saved records with what the engine holds. */
     private void applyScan(EngineScan scan, List<AppRow> newInstalled, PackageManager pm) {
         loading = false;
@@ -312,10 +358,36 @@ public class MainActivity extends Activity {
 
         if (scan.ready) {
             for (int id : scan.userIds) store.reserveUserId(id);
-            // Drop records whose engine install is gone (for example after a manual clear).
             for (CloneStore.Entry e : store.snapshot()) {
-                if (!scan.installed.contains(key(e.packageName, e.userId))) {
-                    store.removeClone(e.packageName, e.userId);
+                String k = key(e.packageName, e.userId);
+                if (busyKeys.contains(k)) continue;
+                boolean installed = scan.installed.contains(k);
+                boolean ready = installed && Boolean.TRUE.equals(scan.readyMap.get(k));
+                if (ready) {
+                    if (e.state != CloneStore.STATE_READY || e.step != CloneStore.STEP_DONE) {
+                        store.updateState(e.packageName, e.userId,
+                                CloneStore.STATE_READY, CloneStore.STEP_DONE);
+                    }
+                } else if (installed) {
+                    // The engine lists the copy but cannot open it. Keep it and offer Retry.
+                    int step = (e.step == CloneStore.STEP_NONE || e.step == CloneStore.STEP_DONE
+                            || e.state == CloneStore.STATE_PENDING)
+                            ? CloneStore.STEP_CHECK : e.step;
+                    if (e.state != CloneStore.STATE_NEEDS_RETRY || e.step != step) {
+                        store.updateState(e.packageName, e.userId,
+                                CloneStore.STATE_NEEDS_RETRY, step);
+                    }
+                } else {
+                    if (e.state == CloneStore.STATE_READY) {
+                        // Drop ready records whose engine install is gone (for example after a manual clear).
+                        store.removeClone(e.packageName, e.userId);
+                    } else if (e.state != CloneStore.STATE_NEEDS_RETRY) {
+                        // The copy stopped before the engine finished. Keep it so Retry works.
+                        int step = (e.step == CloneStore.STEP_NONE || e.step == CloneStore.STEP_DONE)
+                                ? CloneStore.STEP_COPY : e.step;
+                        store.updateState(e.packageName, e.userId,
+                                CloneStore.STATE_NEEDS_RETRY, step);
+                    }
                 }
             }
             // Restore engine installs that are not in the saved records yet
@@ -336,7 +408,10 @@ public class MainActivity extends Activity {
                     String legacy = prefs.getString("label_" + pkg, null);
                     if (legacy != null && !legacy.trim().isEmpty()) preferred = legacy;
                 }
-                store.restoreClone(pkg, userId, preferred);
+                boolean ready = Boolean.TRUE.equals(scan.readyMap.get(k));
+                store.restoreClone(pkg, userId, preferred,
+                        ready ? CloneStore.STATE_READY : CloneStore.STATE_NEEDS_RETRY,
+                        ready ? CloneStore.STEP_DONE : CloneStore.STEP_COPY);
             }
             saveStore();
         }
@@ -346,14 +421,29 @@ public class MainActivity extends Activity {
         }
         installedRows.clear();
         installedRows.addAll(newInstalled);
+        installedAdapter.notifyDataSetChanged();
 
-        List<CloneRow> newClones = new ArrayList<>();
+        rebuildCloneRows();
+        refreshEmptyState();
+
+        if (!scan.ready) {
+            mainHandler.postDelayed(() -> {
+                if (!isFinishing()) loadData();
+            }, 1500);
+        }
+    }
+
+    /** Rebuild the My Clones rows from the store, keeping the current scrolling list. */
+    private void rebuildCloneRows() {
         PackageManager hostPm = getPackageManager();
+        List<CloneRow> newClones = new ArrayList<>();
         for (CloneStore.Entry e : store.snapshot()) {
             CloneRow row = new CloneRow();
             row.packageName = e.packageName;
             row.userId = e.userId;
             row.label = e.name;
+            row.state = e.state;
+            row.step = e.step;
             ApplicationInfo ai = null;
             try {
                 ai = hostPm.getApplicationInfo(e.packageName, 0);
@@ -365,16 +455,8 @@ public class MainActivity extends Activity {
         Collections.sort(newClones, (a, b) -> a.label.compareToIgnoreCase(b.label));
         cloneRows.clear();
         cloneRows.addAll(newClones);
-
-        installedAdapter.notifyDataSetChanged();
         cloneAdapter.notifyDataSetChanged();
         refreshEmptyState();
-
-        if (!scan.ready) {
-            mainHandler.postDelayed(() -> {
-                if (!isFinishing()) loadData();
-            }, 1500);
-        }
     }
 
     private String labelFor(PackageManager pm, ApplicationInfo ai, String fallback) {
@@ -409,55 +491,198 @@ public class MainActivity extends Activity {
         prefs.edit().putString(KEY_LAST_ERROR, line).apply();
     }
 
+    private static int stepTextRes(int step) {
+        switch (step) {
+            case CloneStore.STEP_QUEUED:
+                return R.string.clone_step_queued;
+            case CloneStore.STEP_ENGINE:
+                return R.string.clone_step_engine;
+            case CloneStore.STEP_COPY:
+                return R.string.clone_step_copy;
+            case CloneStore.STEP_CHECK:
+                return R.string.clone_step_check;
+            case CloneStore.STEP_DONE:
+                return R.string.clone_step_done;
+            default:
+                return R.string.clone_step_copy;
+        }
+    }
+
+    private void updateCloneState(String packageName, int userId, int state, int step) {
+        if (store.updateState(packageName, userId, state, step)) {
+            saveStore();
+            rebuildCloneRows();
+        }
+    }
+
     private void cloneApp(AppRow row) {
+        final String packageName = row.packageName;
         final String baseLabel = row.label;
         Toast.makeText(this, getString(R.string.cloning, baseLabel), Toast.LENGTH_SHORT).show();
         final int userId;
         final String copyName;
         try {
             userId = store.allocateUserId();
-            CloneStore.Entry entry = store.addClone(row.packageName, userId, baseLabel);
+            CloneStore.Entry entry = store.addClone(packageName, userId, baseLabel,
+                    CloneStore.STATE_PENDING, CloneStore.STEP_QUEUED);
             copyName = entry.name;
-            // Save the new counter before the install so this number is never handed out again.
+            // Save the new counter and the pending copy before the install starts, so a
+            // number is never handed out again and a stopped copy can be retried.
             saveStore();
         } catch (IllegalStateException e) {
             Toast.makeText(this, R.string.clone_reason_limit, Toast.LENGTH_LONG).show();
             return;
         }
-        executor.execute(() -> {
-            String error = null;
-            try {
-                if (!BlackBoxCore.get().waitForServicesAvailable(4000)) {
-                    error = getString(R.string.engine_not_ready);
-                    recordError("clone", row.packageName, userId, "engine not ready (waitForServicesAvailable=false)");
+        busyKeys.add(key(packageName, userId));
+        rebuildCloneRows();
+        final CloneJob job = new CloneJob(packageName, userId, copyName, false);
+        executor.execute(() -> runCloneJob(job));
+    }
+
+    private void retryClone(CloneRow row) {
+        retryClone(row.packageName, row.userId, row.label);
+    }
+
+    private void retryClone(String packageName, int userId, String label) {
+        String k = key(packageName, userId);
+        if (busyKeys.contains(k)) {
+            Toast.makeText(this, R.string.clone_still_working, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (store.findByPackageAndUser(packageName, userId) == null) {
+            loadData();
+            return;
+        }
+        busyKeys.add(k);
+        updateCloneState(packageName, userId,
+                CloneStore.STATE_PENDING, CloneStore.STEP_QUEUED);
+        Toast.makeText(this, getString(R.string.clone_retrying, label), Toast.LENGTH_SHORT).show();
+        final CloneJob job = new CloneJob(packageName, userId, label, true);
+        executor.execute(() -> runCloneJob(job));
+    }
+
+    private void postStep(CloneJob job, int step) {
+        job.step = step;
+        mainHandler.post(() -> {
+            if (isFinishing()) return;
+            if (!busyKeys.contains(key(job.packageName, job.userId))) return;
+            updateCloneState(job.packageName, job.userId, CloneStore.STATE_PENDING, step);
+        });
+    }
+
+    /** Runs on the single background executor. Shows each step and checks the copy after install. */
+    private void runCloneJob(CloneJob job) {
+        final String packageName = job.packageName;
+        final int userId = job.userId;
+        String errorDetail = null;
+        int errorReason = 0;
+        try {
+            postStep(job, CloneStore.STEP_ENGINE);
+            if (!BlackBoxCore.get().waitForServicesAvailable(4000)) {
+                errorDetail = "engine not ready (waitForServicesAvailable=false)";
+                errorReason = R.string.engine_not_ready;
+            } else {
+                postStep(job, CloneStore.STEP_COPY);
+                boolean hasSplits = false;
+                try {
+                    ApplicationInfo hostAi = getPackageManager().getApplicationInfo(packageName, 0);
+                    hasSplits = hostAi.splitSourceDirs != null && hostAi.splitSourceDirs.length > 0;
+                } catch (Throwable ignored) {
+                }
+                InstallResult result = BlackBoxCore.get().installPackageAsUser(packageName, userId);
+                if (result == null || !result.success) {
+                    errorDetail = (result != null && result.msg != null)
+                            ? result.msg : "install returned no result";
+                    errorReason = CloneErrors.reasonFor(errorDetail, hasSplits);
                 } else {
-                    InstallResult result = BlackBoxCore.get().installPackageAsUser(row.packageName, userId);
-                    if (result == null || !result.success) {
-                        String detail = (result != null && result.msg != null) ? result.msg : "install returned no result";
-                        recordError("clone", row.packageName, userId, detail);
-                        error = getString(R.string.clone_failed, baseLabel) + "\n"
-                                + getString(CloneErrors.reasonFor(detail, row.hasSplits));
+                    postStep(job, CloneStore.STEP_CHECK);
+                    String notReady = verifyCloneReady(packageName, userId);
+                    if (notReady != null) {
+                        errorDetail = notReady;
+                        errorReason = R.string.open_reason_not_ready;
                     }
                 }
-            } catch (Throwable t) {
-                recordError("clone", row.packageName, userId, t.getClass().getName() + ": " + t.getMessage());
-                error = getString(R.string.clone_failed, baseLabel) + "\n"
-                        + getString(CloneErrors.reasonFor(t.getMessage(), row.hasSplits));
             }
-            final String message = error;
-            mainHandler.post(() -> {
-                if (message != null) {
-                    // The id stays used, but the record is dropped because nothing was installed.
-                    store.removeClone(row.packageName, userId);
+        } catch (Throwable t) {
+            errorDetail = t.getClass().getName() + ": " + t.getMessage();
+            errorReason = CloneErrors.reasonForLaunch(t);
+        }
+        final String detail = errorDetail;
+        final int reason = errorReason;
+        mainHandler.post(() -> {
+            busyKeys.remove(key(packageName, userId));
+            if (detail == null) {
+                if (store.updateState(packageName, userId,
+                        CloneStore.STATE_READY, CloneStore.STEP_DONE)) {
                     saveStore();
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-                } else {
-                    prefs.edit().remove(KEY_LAST_ERROR).apply();
-                    Toast.makeText(this, getString(R.string.clone_success_named, copyName), Toast.LENGTH_LONG).show();
                 }
-                loadData();
-            });
+                prefs.edit().remove(KEY_LAST_ERROR).apply();
+                String okMsg = job.retry
+                        ? getString(R.string.clone_retry_ok, job.label)
+                        : getString(R.string.clone_success_named, job.label);
+                Toast.makeText(this, okMsg, Toast.LENGTH_LONG).show();
+            } else {
+                recordError(job.retry ? "retry" : "clone", packageName, userId,
+                        "step=" + job.step + " " + detail);
+                int step = job.step <= CloneStore.STEP_QUEUED ? CloneStore.STEP_COPY : job.step;
+                if (store.updateState(packageName, userId,
+                        CloneStore.STATE_NEEDS_RETRY, step)) {
+                    saveStore();
+                }
+                int shown = reason != 0 ? reason : CloneErrors.reasonFor(detail, false);
+                String failMsg = getString(job.retry
+                        ? R.string.clone_retry_failed : R.string.clone_failed, job.label)
+                        + "\n" + getString(shown);
+                Toast.makeText(this, failMsg, Toast.LENGTH_LONG).show();
+            }
+            if (!isFinishing()) {
+                rebuildCloneRows();
+                if (detail == null) loadData();
+            }
         });
+    }
+
+    /** Returns null when the clone can open; otherwise a short diagnostic line. */
+    private String verifyCloneReady(String packageName, int userId) {
+        String last = "clone not listed for user=" + userId;
+        for (int attempt = 0; attempt < 4; attempt++) {
+            try {
+                if (BlackBoxCore.get().isInstalled(packageName, userId)) {
+                    ApplicationInfo ai = BlackBoxCore.getBPackageManager()
+                            .getApplicationInfo(packageName, 0, userId);
+                    String dir = ai != null ? ai.sourceDir : null;
+                    if (ai == null) {
+                        last = "no application info for user=" + userId;
+                    } else if (dir == null || dir.isEmpty()
+                            || !new File(dir).isFile() || new File(dir).length() == 0) {
+                        last = "clone APK file missing for user=" + userId;
+                    } else {
+                        Intent launch = BlackBoxCore.getBPackageManager()
+                                .getLaunchIntentForPackage(packageName, userId);
+                        if (launch == null || launch.getComponent() == null) {
+                            last = "no launch activity for user=" + userId;
+                        } else {
+                            ActivityInfo info = BlackBoxCore.getBPackageManager()
+                                    .getActivityInfo(launch.getComponent(), 0, userId);
+                            if (info != null) return null;
+                            last = "start activity not registered for user=" + userId
+                                    + " target=" + launch.getComponent();
+                        }
+                    }
+                } else {
+                    last = "package not installed for user=" + userId;
+                }
+            } catch (Throwable t) {
+                last = t.getClass().getName() + ": " + t.getMessage();
+            }
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return last;
     }
 
     private static class LaunchFailure {
@@ -471,6 +696,17 @@ public class MainActivity extends Activity {
     }
 
     private void openClone(CloneRow row) {
+        if (row.state == CloneStore.STATE_PENDING) {
+            Toast.makeText(this, R.string.clone_still_working, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (row.state == CloneStore.STATE_NEEDS_RETRY) {
+            showRetryDialog(row.label, row.packageName, row.userId, row.step);
+            return;
+        }
+        final String packageName = row.packageName;
+        final int userId = row.userId;
+        final String label = row.label;
         executor.execute(() -> {
             LaunchFailure failure;
             try {
@@ -478,7 +714,7 @@ public class MainActivity extends Activity {
                     failure = new LaunchFailure(R.string.open_reason_engine,
                             "engine not ready (waitForServicesAvailable=false)");
                 } else {
-                    failure = launchClone(row.packageName, row.userId);
+                    failure = launchClone(packageName, userId);
                 }
             } catch (Throwable t) {
                 failure = new LaunchFailure(CloneErrors.reasonForLaunch(t),
@@ -486,15 +722,26 @@ public class MainActivity extends Activity {
             }
             final LaunchFailure result = failure;
             if (result != null) {
-                recordError("open", row.packageName, row.userId, result.detail);
+                recordError("open", packageName, userId, result.detail);
             }
             mainHandler.post(() -> {
                 if (result == null) {
                     prefs.edit().remove(KEY_LAST_ERROR).apply();
-                } else {
-                    Toast.makeText(this, getString(R.string.open_failed) + "\n"
-                            + getString(result.reasonRes), Toast.LENGTH_LONG).show();
+                    return;
                 }
+                if (result.reasonRes == R.string.open_reason_not_ready) {
+                    String k = key(packageName, userId);
+                    if (!busyKeys.contains(k)) {
+                        updateCloneState(packageName, userId,
+                                CloneStore.STATE_NEEDS_RETRY, CloneStore.STEP_CHECK);
+                    }
+                    if (!isFinishing()) {
+                        showRetryDialog(label, packageName, userId, CloneStore.STEP_CHECK);
+                    }
+                    return;
+                }
+                Toast.makeText(this, getString(R.string.open_failed) + "\n"
+                        + getString(result.reasonRes), Toast.LENGTH_LONG).show();
             });
         });
     }
@@ -502,6 +749,19 @@ public class MainActivity extends Activity {
     /** Opens one copy with its own engine user id. Returns null when the launch started. */
     private LaunchFailure launchClone(String packageName, int userId) {
         StringBuilder trace = new StringBuilder("user=").append(userId);
+        try {
+            ApplicationInfo appInfo = BlackBoxCore.getBPackageManager()
+                    .getApplicationInfo(packageName, 0, userId);
+            String dir = appInfo != null ? appInfo.sourceDir : null;
+            if (dir == null || dir.isEmpty() || !new File(dir).isFile() || new File(dir).length() == 0) {
+                trace.append(" apk missing");
+                return new LaunchFailure(R.string.open_reason_not_ready, trace.toString());
+            }
+        } catch (Throwable t) {
+            trace.append(" appInfoErr=").append(t.getClass().getName()).append(":").append(t.getMessage());
+            return new LaunchFailure(R.string.open_reason_not_ready, trace.toString());
+        }
+
         ComponentName hostLauncher = null;
         try {
             Intent hostIntent = getPackageManager().getLaunchIntentForPackage(packageName);
@@ -569,6 +829,17 @@ public class MainActivity extends Activity {
             trace.append(" launchErr=").append(t.getClass().getName()).append(":").append(t.getMessage());
             return new LaunchFailure(CloneErrors.reasonForLaunch(t), trace.toString());
         }
+    }
+
+    private void showRetryDialog(String label, String packageName, int userId, int step) {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.retry_title)
+                .setMessage(getString(R.string.retry_message, label,
+                        getString(stepTextRes(step))))
+                .setPositiveButton(R.string.retry, (dialog, which) ->
+                        retryClone(packageName, userId, label))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     private void renameClone(CloneRow row) {
@@ -664,7 +935,9 @@ public class MainActivity extends Activity {
                 recordError("remove", row.packageName, row.userId, failDetail);
             }
             mainHandler.post(() -> {
+                String k = key(row.packageName, row.userId);
                 if (removed) {
+                    busyKeys.remove(k);
                     store.removeClone(row.packageName, row.userId);
                     saveStore();
                     Toast.makeText(this, getString(R.string.removed_named, row.label), Toast.LENGTH_SHORT).show();
@@ -776,12 +1049,30 @@ public class MainActivity extends Activity {
             TextView hint = view.findViewById(R.id.appHint);
             Button rename = view.findViewById(R.id.btnRename);
             Button remove = view.findViewById(R.id.btnRemove);
+            Button retry = view.findViewById(R.id.btnRetry);
 
             icon.setImageDrawable(row.icon);
             name.setText(row.label);
-            hint.setText(getString(R.string.tap_to_open) + " · " + row.packageName);
+            if (row.state == CloneStore.STATE_READY) {
+                hint.setText(getString(R.string.tap_to_open) + " · " + row.packageName);
+                hint.setTextColor(getColor(R.color.text_secondary));
+                retry.setVisibility(View.GONE);
+                view.setOnClickListener(v -> openClone(row));
+            } else if (row.state == CloneStore.STATE_PENDING) {
+                hint.setText(getString(R.string.clone_working, getString(stepTextRes(row.step))));
+                hint.setTextColor(getColor(R.color.primary_light));
+                retry.setVisibility(View.GONE);
+                view.setOnClickListener(v ->
+                        Toast.makeText(MainActivity.this, R.string.clone_still_working, Toast.LENGTH_SHORT).show());
+            } else {
+                hint.setText(getString(R.string.clone_stopped, getString(stepTextRes(row.step))));
+                hint.setTextColor(getColor(R.color.danger));
+                retry.setVisibility(View.VISIBLE);
+                retry.setOnClickListener(v -> retryClone(row));
+                view.setOnClickListener(v ->
+                        showRetryDialog(row.label, row.packageName, row.userId, row.step));
+            }
 
-            view.setOnClickListener(v -> openClone(row));
             rename.setOnClickListener(v -> renameClone(row));
             remove.setOnClickListener(v -> confirmRemove(row));
             return view;
