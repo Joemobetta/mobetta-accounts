@@ -47,4 +47,17 @@ public final class CloneErrors {
         }
         return R.string.open_reason_refuses;
     }
+
+    /** Turns a remove failure into one short, plain reason. Full detail stays in logcat. */
+    public static int reasonForRemoval(String detail) {
+        String d = detail == null ? "" : detail.toLowerCase(java.util.Locale.ROOT);
+        if (d.contains("engine not ready") || d.contains("waitforservicesavailable")) {
+            return R.string.remove_reason_engine;
+        }
+        if (d.contains("security") || d.contains("permission") || d.contains("denied")
+                || d.contains("not allowed")) {
+            return R.string.remove_reason_protection;
+        }
+        return R.string.remove_reason_generic;
+    }
 }
