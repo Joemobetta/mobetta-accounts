@@ -9,6 +9,7 @@ captures/
 *.keystore
 *.jks
 keystore.properties
+upload-keystore*
 .DS_Store
 
 # Fetched by scripts/fetch_engine.sh before a build
