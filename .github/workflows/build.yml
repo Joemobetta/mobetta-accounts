@@ -1,4 +1,4 @@
-name: Build APK
+name: Build APK and AAB
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
       - main
     tags:
       - "v*"
-    # Do not rebuild and re-sign the APK for documentation-only changes.
+    # Do not rebuild for documentation-only changes.
     paths-ignore:
       - "**.md"
       - "LICENSE"
@@ -48,15 +48,36 @@ jobs:
       - name: Fetch container engine and apply patches
         run: bash scripts/fetch_engine.sh
 
-      - name: Build signed release APK
-        run: gradle --no-daemon assembleRelease
+      - name: Set up Play upload key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${ANDROID_KEY_ALIAS}" ] && [ -n "${ANDROID_KEY_PASSWORD}" ]; then
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${ANDROID_KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}" >> "$GITHUB_ENV"
+            echo "Upload key is set. The release APK and the Play AAB are signed with the upload key." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Upload key secrets are missing. The release APK and AAB fall back to the debug key. The AAB is for testing only and Google Play will reject it for updates."
+            echo "Upload key secrets are NOT set. The AAB uses the debug key and is for testing only." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-      - name: Prepare APK and checksum
+      - name: Build signed release APK and Play AAB
+        run: gradle --no-daemon assembleRelease bundleRelease
+
+      - name: Prepare APK, AAB and checksums
         run: |
           cp app/build/outputs/apk/release/app-release.apk MobettaAccounts.apk
+          cp app/build/outputs/bundle/release/app-release.aab MobettaAccounts.aab
           sha256sum MobettaAccounts.apk > MobettaAccounts.apk.sha256
-          ls -lh MobettaAccounts.apk
-          cat MobettaAccounts.apk.sha256
+          sha256sum MobettaAccounts.aab > MobettaAccounts.aab.sha256
+          ls -lh MobettaAccounts.apk MobettaAccounts.aab
+          cat MobettaAccounts.apk.sha256 MobettaAccounts.aab.sha256
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -67,7 +88,16 @@ jobs:
             MobettaAccounts.apk.sha256
           if-no-files-found: error
 
-      - name: Publish release with APK
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobettaAccounts-aab
+          path: |
+            MobettaAccounts.aab
+            MobettaAccounts.aab.sha256
+          if-no-files-found: error
+
+      - name: Publish release with APK and AAB
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,11 +108,11 @@ jobs:
             VERSION_NAME=$(grep -m1 'versionName' app/build.gradle | sed -E 's/.*versionName[[:space:]]+"([^"]+)".*/\1/')
             TAG="v${VERSION_NAME}"
           fi
-          NOTES="Ad-free app cloner for Android. Clones run inside the app, with no work profile. Tap MobettaAccounts.apk below, open it on your phone, and install it."$'\n\n'"License: GNU GPL v3.0. Full source: https://github.com/Joemobetta/mobetta-accounts/tree/${GITHUB_SHA}. Engine source and notices: see THIRD_PARTY_NOTICES.md."
+          NOTES="Ad-free app cloner for Android. Clones run inside the app, with no work profile. Tap MobettaAccounts.apk below, open it on your phone, and install it."$'\n\n'"MobettaAccounts.aab is the Android App Bundle for Google Play. It is signed with the Play upload key when the upload key secrets are set. If the build log shows the debug-key warning, do not upload it to Play."$'\n\n'"License: GNU GPL v3.0. Full source: https://github.com/Joemobetta/mobetta-accounts/tree/${GITHUB_SHA}. Engine source and notices: see THIRD_PARTY_NOTICES.md. Privacy policy: https://joemobetta.github.io/mobetta-accounts/privacy.html"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" MobettaAccounts.apk MobettaAccounts.apk.sha256 --clobber
+            gh release upload "$TAG" MobettaAccounts.apk MobettaAccounts.apk.sha256 MobettaAccounts.aab MobettaAccounts.aab.sha256 --clobber
           else
-            gh release create "$TAG" MobettaAccounts.apk MobettaAccounts.apk.sha256 \
+            gh release create "$TAG" MobettaAccounts.apk MobettaAccounts.apk.sha256 MobettaAccounts.aab MobettaAccounts.aab.sha256 \
               --target "$GITHUB_SHA" \
               --title "Mobetta Accounts $TAG" \
               --notes "$NOTES"
