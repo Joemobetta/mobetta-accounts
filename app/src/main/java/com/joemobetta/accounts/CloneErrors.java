@@ -26,4 +26,25 @@ public final class CloneErrors {
         }
         return R.string.clone_reason_protection;
     }
+
+    /**
+     * Turns a launch failure into one short, plain reason for the user.
+     * Full details go to logcat and the Diagnostics screen only.
+     */
+    public static int reasonForLaunch(Throwable error) {
+        String d = "";
+        if (error != null) {
+            d = error.getClass().getName() + " " + (error.getMessage() == null ? "" : error.getMessage());
+        }
+        d = d.toLowerCase(java.util.Locale.ROOT);
+        if (d.contains("classnotfound") || d.contains("activitynotfound")
+                || d.contains("unable to instantiate") || d.contains("no such class")) {
+            return R.string.open_reason_no_start;
+        }
+        if (d.contains("securityexception") || d.contains("selinux") || d.contains("permission denied")
+                || d.contains("avc: denied") || d.contains("not allowed")) {
+            return R.string.open_reason_security;
+        }
+        return R.string.open_reason_refuses;
+    }
 }

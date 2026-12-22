@@ -24,7 +24,17 @@
     <string name="clone_reason_parts">This app is installed in parts and cannot be copied.</string>
     <string name="clone_reason_protection">This app has a protection check.</string>
     <string name="clone_reason_storage">Not enough storage.</string>
-    <string name="open_failed">Could not open the clone. This app may be blocked on this phone.</string>
+    <string name="open_failed">Could not open the clone.</string>
+    <string name="open_reason_no_start">The cloned app is missing a start screen.</string>
+    <string name="open_reason_refuses">This app refuses to open on this phone.</string>
+    <string name="open_reason_security">The phone security settings block this app.</string>
+    <string name="open_reason_engine">The clone engine did not start. Wait a moment and tap again.</string>
+    <string name="open_reason_not_ready">The clone is not ready. Remove it and clone the app again.</string>
+    <string name="diagnostics">Diagnostics</string>
+    <string name="diagnostics_title">Last launch error</string>
+    <string name="diagnostics_empty">No launch error is recorded yet.</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied to clipboard.</string>
     <string name="engine_not_ready">The clone engine is not ready yet. Wait a moment and tap again.</string>
 
     <string name="rename_title">Rename clone</string>
