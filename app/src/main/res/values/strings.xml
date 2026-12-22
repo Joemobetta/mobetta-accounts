@@ -49,4 +49,8 @@
     <string name="help_title">What works and what does not</string>
     <string name="help_text">USUALLY WORKS\nMessaging, shopping and social apps, for example WhatsApp, Facebook, Instagram and TikTok. Many games also work.\n\nOFTEN FAILS\n• Banking apps and payment apps.\n• Google apps and Google sign-in. Clones do not get full Google Play Services.\n• Apps with a tamper check or root check.\n• Apps that detect virtual spaces or modified phones.\n• WhatsApp account linking by QR code can fail. A new login can still work.\n\nSAMSUNG PHONES\nSecure Folder, Auto Blocker or Knox can block clones. If an app crashes, remove the clone and try another app.\n\nPRIVACY\nMobetta Accounts is free. It has no ads, no tracking and no account. Clones run inside this app, not in a work profile.</string>
     <string name="ok">OK</string>
+
+    <string name="consent_title">Before you start</string>
+    <string name="consent_text">Mobetta Accounts runs clones inside this app on your phone.\n\n• Clones and their sign-in data stay on this phone. The app collects no data and sends nothing to a server.\n• The app has no ads and no tracking.\n• Clone only apps you have the right to use, and follow their terms.\n• Banking apps and some other apps may not work.\n\nTap I understand to continue.</string>
+    <string name="consent_accept">I understand</string>
 </resources>

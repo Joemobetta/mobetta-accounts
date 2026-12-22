@@ -5,8 +5,9 @@ plugins {
 
 ext {
     compileSdkVersion = 36
-    // BlackBox (the in-app container) needs the Android 10+ hidden-API soft policy.
-    // Android applies that policy to apps with targetSdk 28 or lower.
-    targetSdkVersion = 28
+    // Google Play requires a current target SDK for new apps and updates.
+    // The container engine disables the Android hidden-API policy at runtime
+    // (Bcore/src/main/cpp/hidden_api.cpp), so targetSdk 36 is safe.
+    targetSdkVersion = 36
     minSdk = 24
 }
