@@ -21,6 +21,9 @@
     <string name="cloning">Making clone of %1$s…</string>
     <string name="clone_success">Cloned %1$s. Open it in My Clones.</string>
     <string name="clone_failed">Could not clone %1$s.</string>
+    <string name="clone_reason_parts">This app is installed in parts and cannot be copied.</string>
+    <string name="clone_reason_protection">This app has a protection check.</string>
+    <string name="clone_reason_storage">Not enough storage.</string>
     <string name="open_failed">Could not open the clone. This app may be blocked on this phone.</string>
     <string name="engine_not_ready">The clone engine is not ready yet. Wait a moment and tap again.</string>
 
@@ -34,6 +37,6 @@
     <string name="removed">Removed clone of %1$s.</string>
 
     <string name="help_title">What works and what does not</string>
-    <string name="help_text">WORKS\nMost social, messaging and shopping apps, for example WhatsApp, Facebook, Instagram and TikTok. Many games also work.\n\nMAY NOT WORK\n• Banking apps and payment apps.\n• Google apps and Google sign-in. Clones do not get full Google Play Services.\n• Apps that detect virtual spaces or modified phones.\n• WhatsApp account linking by QR code can fail. A new login can still work.\n• Apps with secure-screen protection.\n\nSAMSUNG PHONES\nSecure Folder, Auto Blocker or Knox can block clones. If an app crashes, remove the clone and try another app.\n\nPRIVACY\nMobetta Accounts is free. It has no ads, no tracking and no account. Clones run inside this app, not in a work profile.</string>
+    <string name="help_text">USUALLY WORKS\nMessaging, shopping and social apps, for example WhatsApp, Facebook, Instagram and TikTok. Many games also work.\n\nOFTEN FAILS\n• Banking apps and payment apps.\n• Google apps and Google sign-in. Clones do not get full Google Play Services.\n• Apps with a tamper check or root check.\n• Apps that detect virtual spaces or modified phones.\n• WhatsApp account linking by QR code can fail. A new login can still work.\n\nSAMSUNG PHONES\nSecure Folder, Auto Blocker or Knox can block clones. If an app crashes, remove the clone and try another app.\n\nPRIVACY\nMobetta Accounts is free. It has no ads, no tracking and no account. Clones run inside this app, not in a work profile.</string>
     <string name="ok">OK</string>
 </resources>
