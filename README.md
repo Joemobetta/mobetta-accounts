@@ -12,7 +12,7 @@ No ads. No tracking. No analytics. No in-app purchases. No account.
 
 Open that link on your Android phone. The APK is also attached to the [latest release](https://github.com/Joemobetta/mobetta-accounts/releases/latest) with a SHA-256 checksum.
 
-- Version 2.1.0 fixes app cloning, adds split APK support, and shows plain failure reasons.
+- Version 2.2.0 fixes opening clones on Android 14 and newer, adds a Diagnostics entry in Help, and shows the real reason when a clone cannot open.
 - The APK is built by GitHub Actions from this repository.
 - It is signed with the standard Android debug key. It installs directly. It is not signed for Google Play.
 - If you have the old version installed, uninstall it first. The debug signing key changes on each CI build, so Android may refuse an update over the old copy.
@@ -85,7 +85,7 @@ gradle --no-daemon assembleRelease
 
 `Bcore/`, `black-reflection/` and `compiler/` are fetched from [BlackBox Reborn](https://github.com/fdavids77/BlackBoxReborn) at commit `7b86a9d62a974650e0659825758931cd91140827` and patched. They are not stored in this repository. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The APK is built automatically by [GitHub Actions](.github/workflows/build.yml) on each push to `main`. A push to `main` uploads the APK to the release that matches `versionName` in `app/build.gradle` (currently `v2.1.0`). You can also run the workflow by hand from the Actions tab.
+The APK is built automatically by [GitHub Actions](.github/workflows/build.yml) on each push to `main`. A push to `main` uploads the APK to the release that matches `versionName` in `app/build.gradle` (currently `v2.2.0`). You can also run the workflow by hand from the Actions tab.
 
 ## License
 
@@ -102,7 +102,7 @@ For stable updates that install over older versions, create a private release ke
 ## Package
 
 - App name: **Mobetta Accounts**
-- Version: 2.1.0 (versionCode 4)
+- Version: 2.2.0 (versionCode 5)
 - Package: `com.joemobetta.accounts`
 - Compile SDK: 36 (Android 16)
 - Target SDK: 28 (needed by the container engine for the Android hidden-API soft policy)

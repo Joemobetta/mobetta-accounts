@@ -3,9 +3,16 @@ package com.joemobetta.accounts;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -49,6 +56,7 @@ public class MainActivity extends Activity {
     private static final int MODE_CLONES = 0;
     private static final int MODE_INSTALLED = 1;
     private static final String PREFS = "clones";
+    private static final String KEY_LAST_LAUNCH_ERROR = "last_launch_error";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -357,22 +365,128 @@ public class MainActivity extends Activity {
         });
     }
 
+    private static class LaunchFailure {
+        final int reasonRes;
+        final String detail;
+
+        LaunchFailure(int reasonRes, String detail) {
+            this.reasonRes = reasonRes;
+            this.detail = detail;
+        }
+    }
+
     private void openClone(CloneRow row) {
         executor.execute(() -> {
-            boolean ok = false;
+            LaunchFailure failure;
             try {
-                if (BlackBoxCore.get().waitForServicesAvailable(3000)) {
-                    ok = BlackBoxCore.get().launchApk(row.packageName, 0);
+                if (!BlackBoxCore.get().waitForServicesAvailable(3000)) {
+                    failure = new LaunchFailure(R.string.open_reason_engine,
+                            "engine not ready (waitForServicesAvailable=false)");
+                } else {
+                    failure = launchClone(row.packageName);
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                Log.w("MobettaClone", "Open threw for " + row.packageName, t);
+                failure = new LaunchFailure(CloneErrors.reasonForLaunch(t),
+                        t.getClass().getName() + ": " + t.getMessage());
             }
-            final boolean launched = ok;
+            final LaunchFailure result = failure;
+            if (result != null) {
+                String line = "open " + row.packageName + ": " + result.detail;
+                Log.w("MobettaClone", line);
+                prefs.edit().putString(KEY_LAST_LAUNCH_ERROR, line).apply();
+            }
             mainHandler.post(() -> {
-                if (!launched) {
-                    Toast.makeText(this, R.string.open_failed, Toast.LENGTH_LONG).show();
+                if (result == null) {
+                    prefs.edit().remove(KEY_LAST_LAUNCH_ERROR).apply();
+                } else {
+                    Toast.makeText(this, getString(R.string.open_failed) + "\n"
+                            + getString(result.reasonRes), Toast.LENGTH_LONG).show();
                 }
             });
         });
+    }
+
+    /**
+     * Tries the engine launch intent first, then an explicit component built from
+     * the original app's launcher activity. Returns null when the launch started.
+     */
+    private LaunchFailure launchClone(String packageName) {
+        StringBuilder trace = new StringBuilder();
+        ComponentName hostLauncher = null;
+        try {
+            Intent hostIntent = getPackageManager().getLaunchIntentForPackage(packageName);
+            if (hostIntent != null) {
+                hostLauncher = hostIntent.getComponent();
+            }
+            trace.append("host=").append(hostIntent != null ? hostIntent.getComponent() : "null");
+        } catch (Throwable t) {
+            trace.append(" hostErr=").append(t.getClass().getName()).append(":").append(t.getMessage());
+        }
+        if (hostLauncher == null) {
+            try {
+                Intent query = new Intent(Intent.ACTION_MAIN);
+                query.addCategory(Intent.CATEGORY_LAUNCHER);
+                query.setPackage(packageName);
+                List<ResolveInfo> ris = getPackageManager().queryIntentActivities(query, 0);
+                if (ris != null && !ris.isEmpty() && ris.get(0).activityInfo != null) {
+                    ActivityInfo ai = ris.get(0).activityInfo;
+                    hostLauncher = new ComponentName(ai.packageName, ai.name);
+                }
+                trace.append(" query=").append(hostLauncher);
+            } catch (Throwable t) {
+                trace.append(" queryErr=").append(t.getClass().getName()).append(":").append(t.getMessage());
+            }
+        }
+
+        ComponentName engineLauncher = null;
+        try {
+            Intent engineIntent = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(packageName, 0);
+            if (engineIntent != null) {
+                engineLauncher = engineIntent.getComponent();
+            }
+            trace.append(" engine=").append(engineIntent != null ? engineIntent.getComponent() : "null");
+        } catch (Throwable t) {
+            trace.append(" engineErr=").append(t.getClass().getName()).append(":").append(t.getMessage());
+        }
+
+        ComponentName target = engineLauncher != null ? engineLauncher : hostLauncher;
+        if (target == null) {
+            trace.append(" no launcher activity");
+            return new LaunchFailure(R.string.open_reason_no_start, trace.toString());
+        }
+
+        ActivityInfo registered = null;
+        try {
+            registered = BlackBoxCore.getBPackageManager().getActivityInfo(target, 0, 0);
+        } catch (Throwable t) {
+            trace.append(" infoErr=").append(t.getClass().getName()).append(":").append(t.getMessage());
+        }
+        trace.append(" target=").append(target).append(" registered=").append(registered != null);
+        if (registered == null) {
+            return new LaunchFailure(R.string.open_reason_not_ready, trace.toString());
+        }
+
+        try {
+            if (engineLauncher != null) {
+                boolean ok = BlackBoxCore.get().launchApk(packageName, 0);
+                if (!ok) {
+                    trace.append(" launchApk=false");
+                    return new LaunchFailure(R.string.open_reason_refuses, trace.toString());
+                }
+                return null;
+            }
+            Intent intent = new Intent(Intent.ACTION_MAIN);
+            intent.addCategory(Intent.CATEGORY_LAUNCHER);
+            intent.setClassName(packageName, target.getClassName());
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            BlackBoxCore.get().startActivity(intent, 0);
+            return null;
+        } catch (Throwable t) {
+            Log.w("MobettaClone", "Launch call failed for " + packageName, t);
+            trace.append(" launchErr=").append(t.getClass().getName()).append(":").append(t.getMessage());
+            return new LaunchFailure(CloneErrors.reasonForLaunch(t), trace.toString());
+        }
     }
 
     private void renameClone(CloneRow row) {
@@ -434,6 +548,28 @@ public class MainActivity extends Activity {
                 .setTitle(R.string.help_title)
                 .setMessage(R.string.help_text)
                 .setPositiveButton(R.string.ok, null)
+                .setNeutralButton(R.string.diagnostics, (dialog, which) -> showDiagnostics())
+                .show();
+    }
+
+    private void showDiagnostics() {
+        String last = prefs.getString(KEY_LAST_LAUNCH_ERROR, null);
+        if (last == null || last.trim().isEmpty()) {
+            last = getString(R.string.diagnostics_empty);
+        }
+        final String text = last;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.diagnostics_title)
+                .setMessage(text)
+                .setPositiveButton(R.string.copy, (dialog, which) -> {
+                    ClipboardManager clipboard =
+                            (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Mobetta Accounts diagnostics", text));
+                    }
+                    Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(R.string.ok, null)
                 .show();
     }
 
