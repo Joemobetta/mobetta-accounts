@@ -17,4 +17,5 @@ git -C "$TMP/engine" checkout -q FETCH_HEAD
 rm -rf "$ROOT/Bcore" "$ROOT/black-reflection" "$ROOT/compiler"
 cp -r "$TMP/engine/Bcore" "$TMP/engine/black-reflection" "$TMP/engine/compiler" "$ROOT/"
 python3 "$ROOT/scripts/prepare_engine.py"
+python3 "$ROOT/scripts/clone_readiness_patch.py"
 echo "Engine source ready."
