@@ -52,6 +52,7 @@ Changes made by Mobetta Accounts to the engine:
 4. Duplicate and non-Android permissions were removed from the engine manifest. The camera hardware feature is optional.
 5. Split APK support: `InstallOption`, `BlackBoxCore`, `CopyExecutor`, `BPackage`, `PackageManagerCompat` and `BActivityThread` carry and use split APK paths.
 6. Android 14+ launch fix: `BPackage` and `BPackageManagerService` copy components and launcher filters from `PackageInfo` and repair saved clones at service start.
+7. Google Play preparation: the engine manifest keeps only permissions that clone apps need (no SMS, call log, install-package, all-files or log access), and the `specialUse` foreground services declare the Android 14+ subtype property.
 
 The engine also bundles or depends on:
 
