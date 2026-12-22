@@ -16,6 +16,9 @@ Changes:
 6. Android 14+ launch fix: on API 33+ the APK parser only fills applicationInfo and
    permissions. Copy activities, services, receivers, providers and the launcher
    filters from PackageInfo into BPackage, and repair saved clones at service start.
+7. Google Play preparation: keep only permissions that clone apps really need (no
+   SMS, call log, install-package or all-files access), and declare the foreground
+   service subtype for Android 14+ (targetSdk 36).
 """
 import pathlib
 import re
@@ -76,6 +79,59 @@ def patch_blackbox_core():
     path.write_text(s)
 
 
+# Permissions that cloned apps may need. The host app declares them on behalf of
+# its clones (clones run under the host UID). Keep this list small: Google Play
+# rejects or reviews apps that declare SMS, call log, install-package, all-files
+# access or other high-risk permissions without a matching core feature.
+KEEP_PERMISSIONS = [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.ACCESS_WIFI_STATE",
+    "android.permission.CHANGE_NETWORK_STATE",
+    "android.permission.CHANGE_WIFI_STATE",
+    "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+    "android.permission.WAKE_LOCK",
+    "android.permission.VIBRATE",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+    "android.permission.FOREGROUND_SERVICE_CAMERA",
+    "android.permission.FOREGROUND_SERVICE_LOCATION",
+    "android.permission.MODIFY_AUDIO_SETTINGS",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.CAMERA",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
+    "android.permission.READ_MEDIA_IMAGES",
+    "android.permission.READ_MEDIA_VIDEO",
+    "android.permission.READ_MEDIA_AUDIO",
+    "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+    "android.permission.READ_CONTACTS",
+    "android.permission.WRITE_CONTACTS",
+    "android.permission.GET_ACCOUNTS",
+    "android.permission.AUTHENTICATE_ACCOUNTS",
+    "android.permission.READ_CALENDAR",
+    "android.permission.WRITE_CALENDAR",
+    "android.permission.NFC",
+    "android.permission.BLUETOOTH",
+    "android.permission.BLUETOOTH_CONNECT",
+    "android.permission.BLUETOOTH_SCAN",
+    "android.permission.BLUETOOTH_ADVERTISE",
+    "android.permission.USE_FINGERPRINT",
+    "android.permission.SYSTEM_ALERT_WINDOW",
+    "android.permission.QUERY_ALL_PACKAGES",
+]
+
+SPECIAL_USE_PROPERTY = (
+    '            <property\n'
+    '                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"\n'
+    '                android:value="virtual_app_container" />\n'
+)
+
+
 def patch_manifest():
     path = pathlib.Path("Bcore/src/main/AndroidManifest.xml")
     s = path.read_text()
@@ -92,7 +148,7 @@ def patch_manifest():
         if not match:
             continue
         name = match.group(1)
-        if name.startswith("android.permission.") and name not in perms:
+        if name in KEEP_PERMISSIONS and name not in perms:
             perms.append(name)
     first = s.index(blocks[0])
     last_block = blocks[-1]
@@ -103,9 +159,52 @@ def patch_manifest():
         '<uses-feature android:name="android.hardware.camera" />',
         '<uses-feature android:name="android.hardware.camera" android:required="false" />',
     )
+    # Android 14+ needs a subtype property for specialUse foreground services.
+    s = must_replace(
+        s,
+        '        <service\n'
+        '            android:name="top.niunaijun.blackbox.core.system.DaemonService"\n'
+        '            android:exported="false"\n'
+        '            android:process="@string/black_box_service_name"\n'
+        '            android:foregroundServiceType="specialUse" />',
+        '        <service\n'
+        '            android:name="top.niunaijun.blackbox.core.system.DaemonService"\n'
+        '            android:exported="false"\n'
+        '            android:process="@string/black_box_service_name"\n'
+        '            android:foregroundServiceType="specialUse">\n'
+        + SPECIAL_USE_PROPERTY
+        + '        </service>',
+        "DaemonService specialUse property",
+    )
+    s = must_replace(
+        s,
+        '        <service\n'
+        '            android:name="top.niunaijun.blackbox.core.system.DaemonService$DaemonInnerService"\n'
+        '            android:exported="false"\n'
+        '            android:process="@string/black_box_service_name"\n'
+        '            android:foregroundServiceType="specialUse" />',
+        '        <service\n'
+        '            android:name="top.niunaijun.blackbox.core.system.DaemonService$DaemonInnerService"\n'
+        '            android:exported="false"\n'
+        '            android:process="@string/black_box_service_name"\n'
+        '            android:foregroundServiceType="specialUse">\n'
+        + SPECIAL_USE_PROPERTY
+        + '        </service>',
+        "DaemonInnerService specialUse property",
+    )
+    s = must_replace(
+        s,
+        '            android:permission="android.permission.BIND_VPN_SERVICE"\n'
+        '            android:foregroundServiceType="specialUse">\n'
+        '            <intent-filter>',
+        '            android:permission="android.permission.BIND_VPN_SERVICE"\n'
+        '            android:foregroundServiceType="specialUse">\n'
+        + SPECIAL_USE_PROPERTY
+        + '            <intent-filter>',
+        "ProxyVpnService specialUse property",
+    )
     path.write_text(s)
-    print("Engine manifest permissions kept: %d" % len(perms))
-
+    print("Engine manifest permissions kept: %d of %d" % (len(perms), len(KEEP_PERMISSIONS)))
 
 
 def patch_split_and_errors():
