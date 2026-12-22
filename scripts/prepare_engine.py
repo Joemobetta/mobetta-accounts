@@ -22,6 +22,7 @@ Changes:
 """
 import pathlib
 import re
+from pathlib import Path
 import sys
 
 
@@ -644,14 +645,99 @@ def patch_launch_components():
     path.write_text(s)
 
 
+def patch_multi_clone():
+    # Per-user clone listing and safe multi-copy installs.
+    path = Path("Bcore/src/main/java/top/niunaijun/blackbox/core/system/pm/BPackageManagerService.java")
+    s = path.read_text()
+    s = must_replace(s,
+        "            Collection<BPackageSettings> packageSettings = mPackages.values();\n"
+        "            for (BPackageSettings ps : packageSettings) {\n",
+        "            Collection<BPackageSettings> packageSettings = mPackages.values();\n"
+        "            for (BPackageSettings ps : packageSettings) {\n"
+        "                // Mobetta Accounts: list only copies installed for this user.\n"
+        "                if (!ps.getInstalled(userId)) continue;\n",
+        "installed apps filter")
+    s = must_replace(s,
+        "                boolean removeApp = ps.getUserState().size() <= 1;\n",
+        "                // Mobetta Accounts: remove shared app files only when the last copy goes.\n"
+        "                int installedCopies = 0;\n"
+        "                for (top.niunaijun.blackbox.core.system.pm.BPackageUserState st : ps.getUserState()) {\n"
+        "                    if (st.installed) installedCopies++;\n"
+        "                }\n"
+        "                boolean removeApp = installedCopies <= 1;\n",
+        "uninstall last copy check")
+    path.write_text(s)
+
+    path = Path("Bcore/src/main/java/top/niunaijun/blackbox/core/system/pm/installer/CreatePackageExecutor.java")
+    s = path.read_text()
+    s = must_replace(s,
+        "        FileUtils.deleteDir(BEnvironment.getAppDir(ps.pkg.packageName));\n\n"
+        "        \n"
+        "        FileUtils.mkdirs(BEnvironment.getAppDir(ps.pkg.packageName));\n",
+        "        // Mobetta Accounts: keep shared app files while another copy is installed.\n"
+        "        boolean keepAppDir = false;\n"
+        "        for (top.niunaijun.blackbox.core.system.pm.BPackageUserState st : ps.getUserState()) {\n"
+        "            if (st.installed) { keepAppDir = true; break; }\n"
+        "        }\n"
+        "        if (!keepAppDir) {\n"
+        "            FileUtils.deleteDir(BEnvironment.getAppDir(ps.pkg.packageName));\n"
+        "        }\n\n"
+        "        \n"
+        "        FileUtils.mkdirs(BEnvironment.getAppDir(ps.pkg.packageName));\n",
+        "create package keep app dir")
+    path.write_text(s)
+
+    path = Path("Bcore/src/main/java/top/niunaijun/blackbox/core/system/pm/installer/CopyExecutor.java")
+    s = path.read_text()
+    s = must_replace(s,
+        "                if (option.isFlag(InstallOption.FLAG_URI_FILE)) {\n"
+        "                    boolean b = FileUtils.renameTo(origFile, newFile);\n"
+        "                    if (!b) {\n"
+        "                        FileUtils.copyFile(origFile, newFile);\n"
+        "                    }\n"
+        "                } else {\n"
+        "                    FileUtils.copyFile(origFile, newFile);\n"
+        "                }\n"
+        "                newFile.setReadOnly();\n",
+        "                // Mobetta Accounts: reuse the shared base APK for extra copies.\n"
+        "                if (!newFile.isFile() || newFile.length() == 0) {\n"
+        "                    if (option.isFlag(InstallOption.FLAG_URI_FILE)) {\n"
+        "                        boolean b = FileUtils.renameTo(origFile, newFile);\n"
+        "                        if (!b) {\n"
+        "                            FileUtils.copyFile(origFile, newFile);\n"
+        "                        }\n"
+        "                    } else {\n"
+        "                        FileUtils.copyFile(origFile, newFile);\n"
+        "                    }\n"
+        "                    newFile.setReadOnly();\n"
+        "                }\n",
+        "copy executor reuse base apk")
+    s = must_replace(s,
+        "                        FileUtils.copyFile(splitSrc, splitDst);\n"
+        "                        splitDst.setReadOnly();\n"
+        "                        copiedSplits.add(splitDst.getAbsolutePath());\n",
+        "                        // Mobetta Accounts: reuse shared split APKs for extra copies.\n"
+        "                        if (!splitDst.exists()) {\n"
+        "                            FileUtils.copyFile(splitSrc, splitDst);\n"
+        "                            splitDst.setReadOnly();\n"
+        "                        }\n"
+        "                        copiedSplits.add(splitDst.getAbsolutePath());\n",
+        "copy executor reuse split apks")
+    path.write_text(s)
+
+
 def main():
     patch_log_sender()
     patch_blackbox_core()
     patch_manifest()
     patch_split_and_errors()
     patch_launch_components()
+    patch_multi_clone()
     print("BlackBox Reborn engine prepared for Mobetta Accounts.")
 
 
 if __name__ == "__main__":
     main()
+
+
+
