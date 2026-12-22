@@ -50,6 +50,7 @@ Changes made by Mobetta Accounts to the engine:
 2. The WhatsApp Play Integrity bridge experiment is disabled.
 3. The engine manifest no longer sets `usesCleartextTraffic`.
 4. Duplicate and non-Android permissions were removed from the engine manifest. The camera hardware feature is optional.
+5. Split APK support: for installed apps, the engine reads `sourceDir` and `splitSourceDirs` from `PackageInfo`, copies split parts next to the base APK, registers them in `ApplicationInfo`, resources and the app class loader, and returns plain clone errors. Modified files: `BlackBoxCore.java`, `InstallOption.java`, `CopyExecutor.java`, `BPackage.java`, `PackageManagerCompat.java`, `BActivityThread.java`.
 
 The engine also bundles or depends on:
 
