@@ -13,6 +13,9 @@ Changes:
 5. Split APK support: for installed apps, collect sourceDir + splitSourceDirs from
    PackageInfo; copy split parts next to base.apk; expose split paths to the virtual
    package ApplicationInfo, resources and classloader. Fail with plain errors.
+6. Android 14+ launch fix: on API 33+ the APK parser only fills applicationInfo and
+   permissions. Copy activities, services, receivers, providers and the launcher
+   filters from PackageInfo into BPackage, and repair saved clones at service start.
 """
 import pathlib
 import re
@@ -302,11 +305,252 @@ def patch_split_and_errors():
     path.write_text(s)
 
 
+COMPONENTS_METHODS = '''
+            // Mobetta Accounts: repair clones saved by older builds that have no components.
+            try {
+                if (value.pkg.activities == null || value.pkg.activities.isEmpty()) {
+                    boolean isSystem = value.installOption != null
+                            && value.installOption.isFlag(InstallOption.FLAG_SYSTEM);
+                    populateComponentsFromPackageInfo(value, value.pkg.packageName,
+                            value.pkg.baseCodePath, isSystem);
+                    if (value.pkg.activities != null && !value.pkg.activities.isEmpty()) {
+                        value.save();
+                    }
+                }
+            } catch (Throwable t) {
+                Slog.w(TAG, "repair components failed: " + t.getMessage());
+            }
+'''
+
+COMPONENT_HELPERS = '''
+    /**
+     * Mobetta Accounts: fill the virtual package component list from PackageInfo.
+     * Used on API 33+ where the framework APK parser no longer gives components.
+     * Also adds MAIN/LAUNCHER and MAIN/INFO filters for the start activity.
+     */
+    private void populateComponentsFromPackageInfo(BPackageSettings settings, String packageName,
+                                                   String apkPath, boolean systemInstall) {
+        try {
+            int fullFlags = PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES
+                    | PackageManager.GET_RECEIVERS | PackageManager.GET_PROVIDERS
+                    | PackageManager.GET_META_DATA | PackageManager.GET_PERMISSIONS;
+            PackageInfo pi = null;
+            if (systemInstall) {
+                try {
+                    pi = BlackBoxCore.getPackageManager().getPackageInfo(packageName, fullFlags);
+                } catch (Throwable ignored) {
+                    pi = null;
+                }
+            }
+            if (pi == null) {
+                pi = top.niunaijun.blackbox.utils.compat.PackageParserFix.parseApk(
+                        BlackBoxCore.getContext(), apkPath);
+            }
+            if (pi == null) {
+                return;
+            }
+            BPackage pkg = settings.pkg;
+            if (pkg.activities != null && pkg.activities.isEmpty() && pi.activities != null) {
+                for (ActivityInfo ai : pi.activities) {
+                    if (ai == null || ai.name == null) continue;
+                    ActivityInfo copy = new ActivityInfo(ai);
+                    if (copy.targetActivity != null && !copy.targetActivity.isEmpty()) {
+                        copy.name = copy.targetActivity.startsWith(".")
+                                ? packageName + copy.targetActivity : copy.targetActivity;
+                    }
+                    pkg.activities.add(new BPackage.Activity(copy));
+                }
+            }
+            if (pkg.receivers != null && pkg.receivers.isEmpty() && pi.receivers != null) {
+                for (ActivityInfo ai : pi.receivers) {
+                    if (ai == null || ai.name == null) continue;
+                    pkg.receivers.add(new BPackage.Activity(new ActivityInfo(ai)));
+                }
+            }
+            if (pkg.services != null && pkg.services.isEmpty() && pi.services != null) {
+                for (ServiceInfo si : pi.services) {
+                    if (si == null || si.name == null) continue;
+                    pkg.services.add(new BPackage.Service(new ServiceInfo(si)));
+                }
+            }
+            if (pkg.providers != null && pkg.providers.isEmpty() && pi.providers != null) {
+                for (ProviderInfo pri : pi.providers) {
+                    if (pri == null || pri.name == null) continue;
+                    BPackage.Provider provider = new BPackage.Provider(new ProviderInfo(pri));
+                    pkg.providers.add(provider);
+                }
+            }
+            addLauncherIntentFilters(pkg, packageName, pi);
+            Slog.d(TAG, "components from PackageInfo for " + packageName
+                    + ": activities=" + pkg.activities.size()
+                    + " services=" + pkg.services.size()
+                    + " receivers=" + pkg.receivers.size()
+                    + " providers=" + pkg.providers.size());
+        } catch (Throwable t) {
+            Slog.e(TAG, "populateComponentsFromPackageInfo failed for " + packageName
+                    + ": " + t.getMessage());
+            t.printStackTrace();
+        }
+    }
+
+    private void addLauncherIntentFilters(BPackage pkg, String packageName, PackageInfo pi) {
+        ComponentName launcher = null;
+        try {
+            Intent hostLaunch = BlackBoxCore.getPackageManager().getLaunchIntentForPackage(packageName);
+            if (hostLaunch != null) {
+                launcher = hostLaunch.getComponent();
+            }
+        } catch (Throwable ignored) {
+        }
+        if (launcher == null) {
+            try {
+                Intent query = new Intent(Intent.ACTION_MAIN);
+                query.addCategory(Intent.CATEGORY_LAUNCHER);
+                query.setPackage(packageName);
+                List<ResolveInfo> ris = BlackBoxCore.getPackageManager().queryIntentActivities(query, 0);
+                if (ris != null && !ris.isEmpty() && ris.get(0).activityInfo != null) {
+                    ActivityInfo ai = ris.get(0).activityInfo;
+                    launcher = new ComponentName(ai.packageName, ai.name);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (launcher == null) {
+            Slog.w(TAG, "No launcher activity found for " + packageName);
+            return;
+        }
+        if (launcher.getClassName() == null) {
+            return;
+        }
+        String className = launcher.getClassName();
+        if (className.startsWith(".")) {
+            className = packageName + className;
+        }
+        BPackage.Activity target = null;
+        for (BPackage.Activity a : pkg.activities) {
+            if (a.info != null && className.equals(a.info.name)) {
+                target = a;
+                break;
+            }
+        }
+        if (target == null) {
+            // Activity aliases and split-only components: ask the host PackageManager.
+            try {
+                ActivityInfo ai = BlackBoxCore.getPackageManager()
+                        .getActivityInfo(new ComponentName(packageName, className), 0);
+                if (ai != null) {
+                    ActivityInfo copy = new ActivityInfo(ai);
+                    if (copy.targetActivity != null && !copy.targetActivity.isEmpty()) {
+                        copy.name = copy.targetActivity.startsWith(".")
+                                ? packageName + copy.targetActivity : copy.targetActivity;
+                    }
+                    target = new BPackage.Activity(copy);
+                    pkg.activities.add(target);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (target == null) {
+            Slog.w(TAG, "Launcher component not found for " + packageName + ": " + className);
+            return;
+        }
+        if (!hasActivityFilter(target, Intent.CATEGORY_LAUNCHER)) {
+            IntentFilter filter = new IntentFilter(Intent.ACTION_MAIN);
+            filter.addCategory(Intent.CATEGORY_LAUNCHER);
+            filter.addCategory(Intent.CATEGORY_DEFAULT);
+            target.intents.add(new BPackage.ActivityIntentInfo(filter));
+        }
+        if (!hasActivityFilter(target, Intent.CATEGORY_INFO)) {
+            IntentFilter infoFilter = new IntentFilter(Intent.ACTION_MAIN);
+            infoFilter.addCategory(Intent.CATEGORY_INFO);
+            target.intents.add(new BPackage.ActivityIntentInfo(infoFilter));
+        }
+    }
+
+    private boolean hasActivityFilter(BPackage.Activity activity, String category) {
+        if (activity.intents == null) {
+            return false;
+        }
+        for (BPackage.ActivityIntentInfo intent : activity.intents) {
+            if (intent.intentFilter != null
+                    && Intent.ACTION_MAIN.equals(intent.intentFilter.getAction(0))
+                    && intent.intentFilter.hasCategory(category)) {
+                return true;
+            }
+        }
+        return false;
+    }
+'''
+
+
+def patch_launch_components():
+    # BPackage: constructors that accept PackageInfo component infos directly.
+    path = pathlib.Path("Bcore/src/main/java/top/niunaijun/blackbox/core/system/pm/BPackage.java")
+    s = path.read_text()
+    s = must_replace(s,
+        "    public final static class Activity extends Component<ActivityIntentInfo> {\n        public ActivityInfo info;\n\n        public Activity(PackageParser.Activity activity) {",
+        "    public final static class Activity extends Component<ActivityIntentInfo> {\n        public ActivityInfo info;\n\n        public Activity(ActivityInfo info) {\n            this.className = info.name;\n            this.info = info;\n            this.intents = new ArrayList<>();\n        }\n\n        public Activity(PackageParser.Activity activity) {",
+        "BPackage Activity ctor")
+    s = must_replace(s,
+        "    public static final class Service extends Component<ServiceIntentInfo> {\n        public ServiceInfo info;\n\n        public Service(PackageParser.Service service) {",
+        "    public static final class Service extends Component<ServiceIntentInfo> {\n        public ServiceInfo info;\n\n        public Service(ServiceInfo info) {\n            this.className = info.name;\n            this.info = info;\n            this.intents = new ArrayList<>();\n        }\n\n        public Service(PackageParser.Service service) {",
+        "BPackage Service ctor")
+    s = must_replace(s,
+        "    public static final class Provider extends Component<ProviderIntentInfo> {\n        public ProviderInfo info;\n\n        public Provider(PackageParser.Provider provider) {",
+        "    public static final class Provider extends Component<ProviderIntentInfo> {\n        public ProviderInfo info;\n\n        public Provider(ProviderInfo info) {\n            this.className = info.name;\n            this.info = info;\n            this.intents = new ArrayList<>();\n        }\n\n        public Provider(PackageParser.Provider provider) {",
+        "BPackage Provider ctor")
+    s = must_replace(s,
+        "        public ActivityIntentInfo(PackageParser.IntentInfo intentInfo) {\n            super(intentInfo);\n        }",
+        "        public ActivityIntentInfo(PackageParser.IntentInfo intentInfo) {\n            super(intentInfo);\n        }\n\n        public ActivityIntentInfo(IntentFilter filter) {\n            super(filter);\n        }",
+        "ActivityIntentInfo ctor")
+    s = must_replace(s,
+        "        public ServiceIntentInfo(PackageParser.IntentInfo intentInfo) {\n            super(intentInfo);\n        }",
+        "        public ServiceIntentInfo(PackageParser.IntentInfo intentInfo) {\n            super(intentInfo);\n        }\n\n        public ServiceIntentInfo(IntentFilter filter) {\n            super(filter);\n        }",
+        "ServiceIntentInfo ctor")
+    s = must_replace(s,
+        "        public ProviderIntentInfo(PackageParser.IntentInfo intentInfo) {\n            super(intentInfo);\n        }",
+        "        public ProviderIntentInfo(PackageParser.IntentInfo intentInfo) {\n            super(intentInfo);\n        }\n\n        public ProviderIntentInfo(IntentFilter filter) {\n            super(filter);\n        }",
+        "ProviderIntentInfo ctor")
+    s = must_replace(s,
+        "        public IntentInfo(PackageParser.IntentInfo intentInfo) {\n            this.intentFilter = intentInfo;",
+        "        public IntentInfo(IntentFilter filter) {\n            this.intentFilter = filter;\n        }\n\n        public IntentInfo(PackageParser.IntentInfo intentInfo) {\n            this.intentFilter = intentInfo;",
+        "IntentInfo filter ctor")
+    s = must_replace(s,
+        "        public Component(Parcel parcel) {\n            this.className = parcel.readString();",
+        "        public Component() {\n        }\n\n        public Component(Parcel parcel) {\n            this.className = parcel.readString();",
+        "Component no-arg ctor")
+    path.write_text(s)
+
+    # BPackageManagerService: copy components from PackageInfo and repair clones at start.
+    path = pathlib.Path("Bcore/src/main/java/top/niunaijun/blackbox/core/system/pm/BPackageManagerService.java")
+    s = path.read_text()
+    s = must_replace(s,
+        "            BPackageSettings bPackageSettings = mSettings.getPackageLPw(aPackage.packageName, aPackage, option);\n",
+        "            BPackageSettings bPackageSettings = mSettings.getPackageLPw(aPackage.packageName, aPackage, option);\n\n"
+        "            // Mobetta Accounts: on API 33+ the parser only fills applicationInfo and\n"
+        "            // permissions. Copy the components and the launcher filters from PackageInfo\n"
+        "            // so the proxy activity can resolve and start the clone.\n"
+        "            if (top.niunaijun.blackbox.utils.compat.PackageParserFix.needsFix()) {\n"
+        "                populateComponentsFromPackageInfo(bPackageSettings, aPackage.packageName,\n"
+        "                        apkFile.getAbsolutePath(), option.isFlag(InstallOption.FLAG_SYSTEM));\n"
+        "            }\n",
+        "install populate components")
+    s = must_replace(s,
+        "    @Override\n    public void systemReady() {\n        mSettings.scanPackage();\n        for (BPackageSettings value : mPackages.values()) {\n            mComponentResolver.removeAllComponents(value.pkg);\n            mComponentResolver.addAllComponents(value.pkg);\n        }\n    }",
+        "    @Override\n    public void systemReady() {\n        mSettings.scanPackage();\n        for (BPackageSettings value : mPackages.values()) {\n"
+        + COMPONENTS_METHODS
+        + "            mComponentResolver.removeAllComponents(value.pkg);\n            mComponentResolver.addAllComponents(value.pkg);\n        }\n    }\n"
+        + COMPONENT_HELPERS,
+        "systemReady repair components")
+    path.write_text(s)
+
+
 def main():
     patch_log_sender()
     patch_blackbox_core()
     patch_manifest()
     patch_split_and_errors()
+    patch_launch_components()
     print("BlackBox Reborn engine prepared for Mobetta Accounts.")
 
 
