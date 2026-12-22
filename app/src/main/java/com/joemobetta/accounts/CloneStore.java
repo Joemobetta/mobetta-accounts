@@ -9,7 +9,7 @@ import java.util.Locale;
  * in SharedPreferences by MainActivity.
  *
  * User ids are handed out from a monotonic counter and are never lowered or reused, even
- * after a clone is removed. The counter and every copy are persisted together.
+ * after a clone is removed. The counter, every copy and the copy state are persisted together.
  */
 public final class CloneStore {
     public static final int NAME_OK = 0;
@@ -17,18 +17,40 @@ public final class CloneStore {
     public static final int NAME_TOO_LONG = 2;
     public static final int NAME_DUPLICATE = 3;
 
+    /** A copy is ready only after the engine check passes. */
+    public static final int STATE_READY = 0;
+    public static final int STATE_PENDING = 1;
+    public static final int STATE_NEEDS_RETRY = 2;
+
+    /** Steps shown while a copy is made, or the step where it stopped. */
+    public static final int STEP_NONE = 0;
+    public static final int STEP_QUEUED = 1;
+    public static final int STEP_ENGINE = 2;
+    public static final int STEP_COPY = 3;
+    public static final int STEP_CHECK = 4;
+    public static final int STEP_DONE = 5;
+
     public static final int MAX_USER_ID = 20000;
-    private static final String FORMAT = "v1";
+    private static final String FORMAT_V1 = "v1";
+    private static final String FORMAT_V2 = "v2";
 
     public static final class Entry {
         public final String packageName;
         public final int userId;
         public final String name;
+        public final int state;
+        public final int step;
 
         public Entry(String packageName, int userId, String name) {
+            this(packageName, userId, name, STATE_READY, STEP_DONE);
+        }
+
+        public Entry(String packageName, int userId, String name, int state, int step) {
             this.packageName = packageName;
             this.userId = userId;
             this.name = name;
+            this.state = validState(state);
+            this.step = validStep(step);
         }
     }
 
@@ -65,8 +87,14 @@ public final class CloneStore {
 
     /** Make a new copy with an id from allocateUserId and a default name. */
     public synchronized Entry addClone(String packageName, int userId, String baseLabel) {
+        return addClone(packageName, userId, baseLabel, STATE_READY, STEP_DONE);
+    }
+
+    /** Make a new copy with an explicit state and step. */
+    public synchronized Entry addClone(String packageName, int userId, String baseLabel,
+                                       int state, int step) {
         String name = CloneNames.defaultName(baseLabel, allNamesLocked());
-        Entry entry = new Entry(packageName, userId, name);
+        Entry entry = new Entry(packageName, userId, name, state, step);
         entries.add(entry);
         return entry;
     }
@@ -76,9 +104,15 @@ public final class CloneStore {
      * it is free, otherwise picks the next free default name.
      */
     public synchronized Entry restoreClone(String packageName, int userId, String preferredName) {
+        return restoreClone(packageName, userId, preferredName, STATE_READY, STEP_DONE);
+    }
+
+    /** Restore a copy with an explicit state and step. */
+    public synchronized Entry restoreClone(String packageName, int userId, String preferredName,
+                                           int state, int step) {
         reserveUserId(userId);
         String name = CloneNames.defaultName(preferredName, allNamesLocked());
-        Entry entry = new Entry(packageName, userId, name);
+        Entry entry = new Entry(packageName, userId, name, state, step);
         entries.add(entry);
         return entry;
     }
@@ -92,6 +126,22 @@ public final class CloneStore {
             }
         }
         return null;
+    }
+
+    /** Change the state and step of one copy. Returns false when the copy is gone. */
+    public synchronized boolean updateState(String packageName, int userId, int state, int step) {
+        int newState = validState(state);
+        int newStep = validStep(step);
+        for (int i = 0; i < entries.size(); i++) {
+            Entry e = entries.get(i);
+            if (e.userId == userId && e.packageName.equals(packageName)) {
+                if (e.state != newState || e.step != newStep) {
+                    entries.set(i, new Entry(e.packageName, e.userId, e.name, newState, newStep));
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Check a custom name against the plain-message rules. */
@@ -114,7 +164,7 @@ public final class CloneStore {
         for (int i = 0; i < entries.size(); i++) {
             Entry e = entries.get(i);
             if (e.userId == userId && e.packageName.equals(packageName)) {
-                entries.set(i, new Entry(e.packageName, e.userId, name));
+                entries.set(i, new Entry(e.packageName, e.userId, name, e.state, e.step));
                 return true;
             }
         }
@@ -166,12 +216,24 @@ public final class CloneStore {
         return count + " clones";
     }
 
+    public static int validState(int state) {
+        if (state == STATE_PENDING || state == STATE_NEEDS_RETRY) return state;
+        return STATE_READY;
+    }
+
+    public static int validStep(int step) {
+        if (step >= STEP_NONE && step <= STEP_DONE) return step;
+        return STEP_NONE;
+    }
+
     public synchronized String encode() {
         StringBuilder sb = new StringBuilder();
-        sb.append(FORMAT).append('|').append(nextUserId).append('\n');
+        sb.append(FORMAT_V2).append('|').append(nextUserId).append('\n');
         for (Entry e : entries) {
             sb.append(escape(e.packageName)).append('|')
                     .append(e.userId).append('|')
+                    .append(e.state).append('|')
+                    .append(e.step).append('|')
                     .append(escape(e.name)).append('\n');
         }
         return sb.toString();
@@ -182,7 +244,9 @@ public final class CloneStore {
         String[] lines = text.split("\n");
         int next = 1;
         String[] head = lines[0].split("\\|", -1);
-        if (head.length == 2 && FORMAT.equals(head[0])) {
+        boolean v2 = head.length == 2 && FORMAT_V2.equals(head[0]);
+        boolean v1 = head.length == 2 && FORMAT_V1.equals(head[0]);
+        if (v2 || v1) {
             try {
                 next = Integer.parseInt(head[1]);
             } catch (NumberFormatException ignored) {
@@ -194,22 +258,51 @@ public final class CloneStore {
             String line = lines[i];
             if (line.isEmpty()) continue;
             String[] parts = line.split("\\|", -1);
-            if (parts.length != 3) continue;
-            String pkg = unescape(parts[0]);
+            String pkg;
             int userId;
-            try {
-                userId = Integer.parseInt(parts[1]);
-            } catch (NumberFormatException ignored) {
+            int state = STATE_READY;
+            int step = STEP_DONE;
+            String rawName;
+            if (v2 && parts.length == 5) {
+                pkg = unescape(parts[0]);
+                userId = parseInt(parts[1], -1);
+                state = legalState(parseInt(parts[2], STATE_READY));
+                step = legalStep(parseInt(parts[3], STEP_DONE));
+                rawName = parts[4];
+            } else if (parts.length == 3) {
+                pkg = unescape(parts[0]);
+                userId = parseInt(parts[1], -1);
+                rawName = parts[2];
+            } else {
                 continue;
             }
             if (pkg.isEmpty() || userId < 0 || userId > MAX_USER_ID) continue;
-            String name = CloneNames.normalize(unescape(parts[2]));
+            String name = CloneNames.normalize(unescape(rawName));
             if (name.isEmpty()) name = CloneNames.normalize(pkg);
             if (store.findByPackageAndUser(pkg, userId) != null) continue;
-            store.entries.add(new Entry(pkg, userId, name));
+            store.entries.add(new Entry(pkg, userId, name, state, step));
             store.reserveUserId(userId);
         }
         return store;
+    }
+
+    private static int parseInt(String raw, int fallback) {
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    /** Saved records only hold the three known states; anything else is a bad copy to retry. */
+    private static int legalState(int state) {
+        if (state == STATE_READY || state == STATE_PENDING || state == STATE_NEEDS_RETRY) return state;
+        return STATE_NEEDS_RETRY;
+    }
+
+    private static int legalStep(int step) {
+        if (step >= STEP_NONE && step <= STEP_DONE) return step;
+        return STEP_COPY;
     }
 
     private static String escape(String s) {

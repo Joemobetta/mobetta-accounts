@@ -13,6 +13,17 @@ public final class CloneErrors {
                 || d.contains("not enough storage") || d.contains("insufficient storage")) {
             return R.string.clone_reason_storage;
         }
+        if (d.contains("package not found") || d.contains("not installed")
+                || d.contains("name not found")) {
+            return R.string.clone_reason_missing_app;
+        }
+        if (d.contains("not ready") || d.contains("setup failed") || d.contains("did not finish")
+                || d.contains("could not save") || d.contains("settings missing")
+                || d.contains("no launch activity") || d.contains("not registered")
+                || d.contains("apk file missing") || d.contains("no application info")
+                || d.contains("package not installed")) {
+            return R.string.clone_reason_setup;
+        }
         if (d.contains("split") || d.contains("installed in parts") || d.contains("part")) {
             return R.string.clone_reason_parts;
         }

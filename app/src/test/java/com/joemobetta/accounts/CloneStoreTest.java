@@ -163,4 +163,86 @@ public class CloneStoreTest {
         List<CloneStore.Entry> none = new ArrayList<>();
         assertEquals(none, empty.snapshot());
     }
+
+    @Test
+    public void newCopyStartsPendingAndBecomesReadyOnlyAfterCheck() {
+        CloneStore store = new CloneStore();
+        CloneStore.Entry entry = store.addClone("com.muse", store.allocateUserId(), "Muse",
+                CloneStore.STATE_PENDING, CloneStore.STEP_QUEUED);
+        assertEquals(CloneStore.STATE_PENDING, entry.state);
+        assertEquals(CloneStore.STEP_QUEUED, entry.step);
+
+        assertTrue(store.updateState("com.muse", entry.userId,
+                CloneStore.STATE_PENDING, CloneStore.STEP_COPY));
+        assertEquals(CloneStore.STEP_COPY,
+                store.findByPackageAndUser("com.muse", entry.userId).step);
+
+        assertTrue(store.updateState("com.muse", entry.userId,
+                CloneStore.STATE_NEEDS_RETRY, CloneStore.STEP_CHECK));
+        assertEquals(CloneStore.STATE_NEEDS_RETRY,
+                store.findByPackageAndUser("com.muse", entry.userId).state);
+
+        assertTrue(store.updateState("com.muse", entry.userId,
+                CloneStore.STATE_READY, CloneStore.STEP_DONE));
+        CloneStore.Entry ready = store.findByPackageAndUser("com.muse", entry.userId);
+        assertEquals(CloneStore.STATE_READY, ready.state);
+        assertEquals(CloneStore.STEP_DONE, ready.step);
+
+        assertFalse(store.updateState("com.other", 99,
+                CloneStore.STATE_READY, CloneStore.STEP_DONE));
+    }
+
+    @Test
+    public void pendingAndRetryStatesSurviveRestart() {
+        CloneStore store = new CloneStore();
+        CloneStore.Entry a = store.addClone("com.muse", store.allocateUserId(), "Muse",
+                CloneStore.STATE_PENDING, CloneStore.STEP_COPY);
+        CloneStore.Entry b = store.addClone("com.fm", store.allocateUserId(), "Pocket FM",
+                CloneStore.STATE_NEEDS_RETRY, CloneStore.STEP_CHECK);
+
+        CloneStore loaded = CloneStore.decode(store.encode());
+        assertEquals(2, loaded.size());
+        CloneStore.Entry la = loaded.findByPackageAndUser("com.muse", a.userId);
+        CloneStore.Entry lb = loaded.findByPackageAndUser("com.fm", b.userId);
+        assertNotNull(la);
+        assertNotNull(lb);
+        assertEquals(CloneStore.STATE_PENDING, la.state);
+        assertEquals(CloneStore.STEP_COPY, la.step);
+        assertEquals(CloneStore.STATE_NEEDS_RETRY, lb.state);
+        assertEquals(CloneStore.STEP_CHECK, lb.step);
+        assertEquals(3, loaded.allocateUserId());
+    }
+
+    @Test
+    public void oldSavedStoreLoadsCopiesAsReady() {
+        CloneStore loaded = CloneStore.decode("v1|5\ncom.muse|2|Muse\n");
+        assertEquals(1, loaded.size());
+        CloneStore.Entry entry = loaded.findByPackageAndUser("com.muse", 2);
+        assertNotNull(entry);
+        assertEquals("Muse", entry.name);
+        assertEquals(CloneStore.STATE_READY, entry.state);
+        assertEquals(CloneStore.STEP_DONE, entry.step);
+        assertEquals(5, loaded.allocateUserId());
+    }
+
+    @Test
+    public void retryKeepsNameAndStateThroughRename() {
+        CloneStore store = new CloneStore();
+        CloneStore.Entry e = store.addClone("com.muse", store.allocateUserId(), "Muse",
+                CloneStore.STATE_NEEDS_RETRY, CloneStore.STEP_COPY);
+        assertTrue(store.renameClone("com.muse", e.userId, "Muse work"));
+        CloneStore.Entry renamed = store.findByPackageAndUser("com.muse", e.userId);
+        assertEquals("Muse work", renamed.name);
+        assertEquals(CloneStore.STATE_NEEDS_RETRY, renamed.state);
+        assertEquals(CloneStore.STEP_COPY, renamed.step);
+    }
+
+    @Test
+    public void setupErrorsMapToTheRetryReason() {
+        int setup = CloneErrors.reasonFor("clone setup failed: clone is not ready for user 2", false);
+        assertEquals(setup, CloneErrors.reasonFor("could not save clone settings", false));
+        assertEquals(setup, CloneErrors.reasonFor("no launch activity for user=3", true));
+        assertTrue(setup != CloneErrors.reasonFor("No space left on device", false));
+        assertTrue(setup != CloneErrors.reasonFor("package not found", false));
+    }
 }

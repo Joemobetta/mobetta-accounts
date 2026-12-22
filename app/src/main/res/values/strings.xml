@@ -27,12 +27,28 @@
     <string name="clone_reason_protection">This app has a protection check.</string>
     <string name="clone_reason_storage">Not enough storage. Each copy uses more phone storage.</string>
     <string name="clone_reason_limit">This phone has reached the limit for clone numbers.</string>
+    <string name="clone_reason_setup">The copy did not finish. Tap Retry to try again.</string>
+    <string name="clone_reason_missing_app">The original app is not on this phone now. Install it again, then tap Retry.</string>
+    <string name="clone_retrying">Retrying copy of %1$s…</string>
+    <string name="clone_retry_ok">%1$s is ready now. Tap it to open.</string>
+    <string name="clone_retry_failed">Could not finish the copy of %1$s.</string>
+    <string name="clone_working">Working: %1$s…</string>
+    <string name="clone_stopped">Stopped at: %1$s. Tap Retry.</string>
+    <string name="clone_still_working">This copy is still working. Wait a moment.</string>
+    <string name="clone_step_queued">waiting to start</string>
+    <string name="clone_step_engine">starting the clone engine</string>
+    <string name="clone_step_copy">copying the app files</string>
+    <string name="clone_step_check">checking that the clone can open</string>
+    <string name="clone_step_done">ready</string>
+    <string name="retry">Retry</string>
+    <string name="retry_title">Retry this copy?</string>
+    <string name="retry_message">The copy of %1$s stopped at: %2$s.\n\nRetry copies the app again for this clone. Other copies and the original app stay on your phone.</string>
     <string name="open_failed">Could not open the clone.</string>
     <string name="open_reason_no_start">The cloned app is missing a start screen.</string>
     <string name="open_reason_refuses">This app refuses to open on this phone.</string>
     <string name="open_reason_security">The phone security settings block this app.</string>
     <string name="open_reason_engine">The clone engine did not start. Wait a moment and tap again.</string>
-    <string name="open_reason_not_ready">The clone is not ready. Remove it and clone the app again.</string>
+    <string name="open_reason_not_ready">This copy is not ready. Tap Retry to copy it again.</string>
     <string name="name_empty">Type a name.</string>
     <string name="name_too_long">Use 40 letters or fewer.</string>
     <string name="name_duplicate">That name is already used by another copy.</string>
@@ -58,7 +74,7 @@
     <string name="removed_named">Removed %1$s. Other copies stay in My Clones.</string>
 
     <string name="help_title">What works and what does not</string>
-    <string name="help_text">USUALLY WORKS\nMessaging, shopping and social apps, for example WhatsApp, Facebook, Instagram and TikTok. Many games also work.\n\nMANY COPIES\nYou can clone the same app again to make more copies, for example Muse, Muse 2 and Muse 3. Each copy has its own data, so you can sign in to a different account in each one. Each copy uses more phone storage. Apps with device checks or push notifications may still misbehave in a copy. Remove deletes only the copy you choose.\n\nOFTEN FAILS\n• Banking apps and payment apps.\n• Google apps and Google sign-in. Clones do not get full Google Play Services.\n• Apps with a tamper check or root check.\n• Apps that detect virtual spaces or modified phones.\n• WhatsApp account linking by QR code can fail. A new login can still work.\n\nSAMSUNG PHONES\nSecure Folder, Auto Blocker or Knox can block clones. If an app crashes, remove the clone and try another app.\n\nPRIVACY\nMobetta Accounts is free. It has no ads, no tracking and no account. Clones run inside this app, not in a work profile.</string>
+    <string name="help_text">USUALLY WORKS\nMessaging, shopping and social apps, for example WhatsApp, Facebook, Instagram and TikTok. Many games also work.\n\nMANY COPIES\nYou can clone the same app again to make more copies, for example Muse, Muse 2 and Muse 3. Each copy has its own data, so you can sign in to a different account in each one. Each copy uses more phone storage. Apps with device checks or push notifications may still misbehave in a copy. Remove deletes only the copy you choose. If a copy is not ready, tap Retry on that copy. You do not need to remove it.\n\nOFTEN FAILS\n• Banking apps and payment apps.\n• Google apps and Google sign-in. Clones do not get full Google Play Services.\n• Apps with a tamper check or root check.\n• Apps that detect virtual spaces or modified phones.\n• WhatsApp account linking by QR code can fail. A new login can still work.\n\nSAMSUNG PHONES\nSecure Folder, Auto Blocker or Knox can block clones. If an app crashes, remove the clone and try another app.\n\nPRIVACY\nMobetta Accounts is free. It has no ads, no tracking and no account. Clones run inside this app, not in a work profile.</string>
     <string name="ok">OK</string>
 
     <string name="consent_title">Before you start</string>
